@@ -22,7 +22,7 @@ export function formatPrice(amount: number) {
   })}`;
 }
 
-/** For Cloudinary images, ask for a resized WebP/AVIF version sized for the slot. Other URLs pass through. */
+/** For Cloudinary image links (pasted by hand), ask for a resized version. Other URLs pass through. */
 export function optimizedImage(url: string, width: number) {
   if (!url.includes("res.cloudinary.com") || !url.includes("/upload/")) return url;
   return url.replace("/upload/", `/upload/f_auto,q_auto,c_limit,w_${width}/`);

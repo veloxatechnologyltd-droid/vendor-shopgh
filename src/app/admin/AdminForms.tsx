@@ -42,22 +42,16 @@ type ProductFormProps = {
   product?: { id: string; name: string; description: string; price: number; imageUrl: string };
 };
 
-async function uploadToCloudinary(file: File): Promise<string> {
-  const cloud = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
-  const preset = process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET;
-  if (!cloud || !preset) {
-    throw new Error("Photo upload isn't set up yet (Cloudinary settings missing). Paste an image link instead.");
-  }
+/** Sends the (already shrunk) photo to our server, which stores it in the Neon bucket. */
+async function uploadPhoto(file: File): Promise<string> {
   const body = new FormData();
   body.append("file", file);
-  body.append("upload_preset", preset);
-  body.append("folder", "vendor-shop-gh/products");
-  const res = await fetch(`https://api.cloudinary.com/v1_1/${cloud}/image/upload`, { method: "POST", body });
+  const res = await fetch("/api/admin/upload", { method: "POST", body });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok || !data.secure_url) {
-    throw new Error(data?.error?.message ?? "Upload failed. Check your connection and try again.");
+  if (!res.ok || !data.url) {
+    throw new Error(data?.error ?? "Upload failed. Check your connection and try again.");
   }
-  return data.secure_url as string;
+  return data.url as string;
 }
 
 export function ProductForm({ product }: ProductFormProps) {
@@ -78,7 +72,7 @@ export function ProductForm({ product }: ProductFormProps) {
     return result;
   }, undefined);
 
-  // Photos go straight from the browser to Cloudinary; only the resulting link is saved.
+  // The photo is shrunk in the browser, stored in Neon Object Storage, and only its link is saved.
   async function onFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = "";
@@ -88,7 +82,7 @@ export function ProductForm({ product }: ProductFormProps) {
     try {
       const small = await resizeImage(file);
       setPreview(URL.createObjectURL(small));
-      const url = await uploadToCloudinary(small);
+      const url = await uploadPhoto(small);
       setImageUrl(url);
     } catch (err) {
       setPreview(imageUrl);

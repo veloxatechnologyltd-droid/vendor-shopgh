@@ -9,7 +9,7 @@ A mobile-first landing page for Facebook ad traffic. Customers pick a product, e
 - Each order records the UTM parameters and `fbclid` of the ad it came from
 - Facebook Pixel fires `PageView`, `AddToCart` (when ORDER NOW is tapped) and `Lead` (when an order is submitted, with value in GHS)
 
-Stack: Next.js 16 (App Router) + Tailwind v4 on Vercel, **Neon Postgres** (serverless driver over HTTP) as the database, and **Cloudinary** for product photos (uploaded straight from the browser).
+Stack: Next.js 16 (App Router) + Tailwind v4 on Vercel, **Neon Postgres** (serverless driver over HTTP) as the database, and **Neon Object Storage** (public-read bucket `product-images`) for product photos, uploaded through an admin-only route.
 
 ## Local development
 
@@ -25,7 +25,7 @@ If `DATABASE_URL` is empty, the app runs in **demo mode** with sample products a
 ## Setup
 
 1. **Neon**: create a project (region: AWS Europe Central / Frankfurt, closest to Ghana). Copy the **pooled** connection string into `DATABASE_URL`, then run `npm run db:migrate`.
-2. **Cloudinary**: create a free account. Copy the **Cloud name**, then go to Settings > Upload > Add upload preset > Signing mode **Unsigned**, and set `NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME` and `NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET`.
+2. **Photos (Neon Object Storage)**: `npx neon@latest deploy --env .env.local` creates the `product-images` bucket from `neon.ts` and writes `AWS_*` storage credentials into `.env.local`. On Vercel set them as `STORAGE_ENDPOINT`, `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY`, `STORAGE_REGION` (Vercel reserves the `AWS_*` names).
 3. **Admin**: set `ADMIN_PASSWORD` and `SESSION_SECRET` (`openssl rand -base64 32`).
 4. **WhatsApp and Pixel**: `NEXT_PUBLIC_OWNER_WHATSAPP` (e.g. `233241234567`) and `NEXT_PUBLIC_FB_PIXEL_ID`.
 
