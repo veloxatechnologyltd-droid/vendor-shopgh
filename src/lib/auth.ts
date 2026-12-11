@@ -28,10 +28,11 @@ export function adminConfigured() {
 }
 
 export function checkPassword(password: string) {
-  const expected = process.env.ADMIN_PASSWORD;
+  // Ignore stray spaces/quotes pasted into the env value or typed on a phone keyboard.
+  const expected = process.env.ADMIN_PASSWORD?.trim().replace(/^(["'])(.*)\1$/, "$2");
   if (!expected || !adminConfigured()) return false;
   // Compare HMACs so lengths always match.
-  return safeEqual(sign(`pw:${password}`), sign(`pw:${expected}`));
+  return safeEqual(sign(`pw:${password.trim()}`), sign(`pw:${expected}`));
 }
 
 export async function createSession() {
