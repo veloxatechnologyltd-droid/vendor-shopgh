@@ -1,49 +1,10 @@
 import Image from "next/image";
 import { site } from "@/lib/site";
 import {
-  CartIcon,
   FacebookIcon,
   InstagramIcon,
-  PhoneIcon,
   TikTokIcon,
-  TruckIcon,
 } from "./Icons";
-
-export function HowItWorks() {
-  return (
-    <section id="how" className="scroll-mt-24 px-4 pt-12 md:pt-16">
-      <SectionTitle eyebrow="Simple & fast" title="How ordering works" />
-      <ol className="mt-6 grid gap-3 md:grid-cols-3 md:gap-5">
-        {site.steps.map((s, i) => {
-          const Icon = [CartIcon, PhoneIcon, TruckIcon][i] ?? CartIcon;
-          return (
-            <li key={s.title} className="relative flex items-start gap-4 rounded-3xl border border-line bg-white p-4 shadow-sm md:flex-col md:p-6">
-              <span className="relative grid size-12 shrink-0 place-items-center rounded-2xl bg-brand/10 text-brand">
-                <Icon className="size-6" />
-                <span className="absolute -right-2 -top-2 grid size-6 place-items-center rounded-full bg-navy text-xs font-extrabold text-white">
-                  {i + 1}
-                </span>
-              </span>
-              <div>
-                <h3 className="font-extrabold text-ink md:text-lg">{s.title}</h3>
-                <p className="mt-0.5 text-sm text-muted">{s.text}</p>
-              </div>
-            </li>
-          );
-        })}
-      </ol>
-    </section>
-  );
-}
-
-function SectionTitle({ eyebrow, title }: { eyebrow: string; title: string }) {
-  return (
-    <div className="text-center">
-      <p className="text-xs font-bold uppercase tracking-[0.18em] text-brand">{eyebrow}</p>
-      <h2 className="mt-1 text-2xl font-extrabold text-ink md:text-3xl">{title}</h2>
-    </div>
-  );
-}
 
 export function Footer() {
   const socials = [
@@ -66,11 +27,6 @@ export function Footer() {
             <p className="text-xs">{site.tagline}</p>
           </div>
         </div>
-
-        <nav aria-label="Footer" className="flex flex-wrap justify-center gap-x-5 gap-y-1 text-sm">
-          <a href="#products" className="hover:text-brand">Shop</a>
-          <a href="#how" className="hover:text-brand">How it works</a>
-        </nav>
 
         {socials.length > 0 && (
           <div className="flex gap-2">

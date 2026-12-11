@@ -22,11 +22,6 @@ export const site = {
   },
   about:
     "Quality everyday products at fair prices, delivered to your door anywhere in Ghana. Order in under a minute and we'll call you to confirm.",
-  steps: [
-    { title: "Add to cart", text: "Pick your products and choose how many you want." },
-    { title: "Send your details", text: "Your name, phone number and delivery location. That's all." },
-    { title: "We call & deliver", text: "We call to confirm your order, then deliver to you." },
-  ],
 } as const;
 
 /** "233241234567" -> "024 123 4567" for display. */

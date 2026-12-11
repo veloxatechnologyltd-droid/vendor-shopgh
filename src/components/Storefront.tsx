@@ -8,7 +8,6 @@ import {
   CartIcon,
   CheckIcon,
   CloseIcon,
-  MenuIcon,
   MinusIcon,
   PhoneIcon,
   PlusIcon,
@@ -75,11 +74,6 @@ function parseCart(raw: string): Cart {
 type Line = PublicProduct & { quantity: number };
 type Success = { orderId: string; name: string; phone: string; items: { name: string; quantity: number }[]; total: number };
 
-const NAV = [
-  { href: "#products", label: "Shop" },
-  { href: "#how", label: "How it works" },
-];
-
 type StorefrontProps = { products: PublicProduct[]; footer?: React.ReactNode; children?: React.ReactNode };
 
 export default function Storefront({ products, footer, children }: StorefrontProps) {
@@ -92,7 +86,6 @@ export default function Storefront({ products, footer, children }: StorefrontPro
 
   const [open, setOpen] = useState(false);
   const [success, setSuccess] = useState<Success | null>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [viewing, setViewing] = useState<PublicProduct | null>(null);
   const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
@@ -119,7 +112,6 @@ export default function Storefront({ products, footer, children }: StorefrontPro
   }
 
   function openCheckout() {
-    setMenuOpen(false);
     setViewing(null);
     if (!count) {
       document.getElementById("products")?.scrollIntoView({ behavior: "smooth" });
@@ -154,7 +146,7 @@ export default function Storefront({ products, footer, children }: StorefrontPro
       {/* Header */}
       <header className="sticky top-0 z-30 bg-brand text-white shadow-md">
         <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-2.5">
-          <a href="#top" className="flex min-w-0 flex-1 items-center gap-3 md:flex-none">
+          <a href="#top" className="flex min-w-0 flex-1 items-center gap-3">
             <span className="grid size-11 shrink-0 place-items-center rounded-full bg-white shadow-sm">
               <Image src="/logo.png" alt="" width={44} height={44} priority className="size-[92%]" />
             </span>
@@ -164,21 +156,13 @@ export default function Storefront({ products, footer, children }: StorefrontPro
             </span>
           </a>
 
-          <nav aria-label="Main" className="ml-auto hidden items-center gap-1 md:flex">
-            {NAV.map((n) => (
-              <a key={n.href} href={n.href} className="rounded-full px-3 py-2 text-sm font-semibold text-white/90 transition hover:bg-white/15 hover:text-white">
-                {n.label}
-              </a>
-            ))}
-          </nav>
-
           {headerWa && (
             <a
               href={headerWa}
               target="_blank"
               rel="noopener"
               aria-label="Chat with us on WhatsApp"
-              className="hidden size-10 shrink-0 place-items-center rounded-full bg-white/15 transition active:scale-95 hover:bg-white/25 sm:grid"
+              className="grid size-10 shrink-0 place-items-center rounded-full bg-white/15 transition active:scale-95 hover:bg-white/25"
             >
               <WhatsAppIcon className="size-6" />
             </a>
@@ -196,38 +180,7 @@ export default function Storefront({ products, footer, children }: StorefrontPro
               </span>
             )}
           </button>
-          <button
-            type="button"
-            onClick={() => setMenuOpen((o) => !o)}
-            aria-label={menuOpen ? "Close menu" : "Open menu"}
-            aria-expanded={menuOpen}
-            className="grid size-10 shrink-0 place-items-center rounded-full bg-white/15 transition active:scale-95 md:hidden"
-          >
-            {menuOpen ? <CloseIcon className="size-6" /> : <MenuIcon className="size-6" />}
-          </button>
         </div>
-
-        {/* Mobile menu */}
-        {menuOpen && (
-          <nav aria-label="Mobile" className="animate-fade-in border-t border-white/20 bg-brand-dark md:hidden">
-            <ul className="mx-auto max-w-6xl px-2 py-2">
-              {NAV.map((n) => (
-                <li key={n.href}>
-                  <a href={n.href} onClick={() => setMenuOpen(false)} className="block rounded-xl px-3 py-3 font-semibold hover:bg-white/10">
-                    {n.label}
-                  </a>
-                </li>
-              ))}
-              {headerWa && (
-                <li>
-                  <a href={headerWa} target="_blank" rel="noopener" className="flex items-center gap-2 rounded-xl px-3 py-3 font-semibold hover:bg-white/10">
-                    <WhatsAppIcon className="size-5" /> Chat on WhatsApp
-                  </a>
-                </li>
-              )}
-            </ul>
-          </nav>
-        )}
       </header>
 
       <main id="top" className="mx-auto max-w-6xl">
