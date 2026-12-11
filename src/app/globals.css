@@ -7,11 +7,20 @@
   --color-line: #f0e2cf;
   --color-ink: #1f1f1f;
   --color-muted: #6b6b6b;
+  /* Blue from the logo */
+  --color-blue: #2f6fc4;
+  --color-navy: #0f2747;
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 
   --animate-sheet-up: sheet-up 0.28s cubic-bezier(0.2, 0.9, 0.3, 1);
   --animate-fade-in: fade-in 0.2s ease-out;
   --animate-fade-up: fade-up 0.22s ease-out;
+  --animate-pop: pop 0.3s ease-out;
+  @keyframes pop {
+    0% { transform: scale(0.6); }
+    60% { transform: scale(1.2); }
+    100% { transform: scale(1); }
+  }
   @keyframes sheet-up {
     from { transform: translateY(100%); }
     to { transform: translateY(0); }
@@ -28,6 +37,7 @@
 
 html {
   -webkit-tap-highlight-color: transparent;
+  scroll-behavior: smooth;
   /* The design is light-only: stop phone browsers from auto-darkening it. */
   color-scheme: only light;
 }

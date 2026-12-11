@@ -8,10 +8,11 @@ import {
   CartIcon,
   CheckIcon,
   CloseIcon,
+  MenuIcon,
   MinusIcon,
   PhoneIcon,
   PlusIcon,
-  ShieldIcon,
+  SearchIcon,
   TrashIcon,
   TruckIcon,
   WhatsAppIcon,
@@ -26,7 +27,6 @@ export type PublicProduct = {
 };
 
 const UTM_KEYS = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "fbclid"];
-const TRUST_ICONS = { truck: TruckIcon, phone: PhoneIcon, shield: ShieldIcon };
 const MAX_QTY = 20;
 const PLACEHOLDER = "https://placehold.co/600x600/png?text=No+image";
 
@@ -75,7 +75,16 @@ function parseCart(raw: string): Cart {
 type Line = PublicProduct & { quantity: number };
 type Success = { orderId: string; name: string; phone: string; items: { name: string; quantity: number }[]; total: number };
 
-export default function Storefront({ products }: { products: PublicProduct[] }) {
+const NAV = [
+  { href: "#products", label: "Shop" },
+  { href: "#how", label: "How it works" },
+  { href: "#faq", label: "FAQ" },
+  { href: "#contact", label: "Contact" },
+];
+
+type StorefrontProps = { products: PublicProduct[]; hero?: React.ReactNode; footer?: React.ReactNode; children?: React.ReactNode };
+
+export default function Storefront({ products, hero, footer, children }: StorefrontProps) {
   const cartRaw = useSyncExternalStore(subscribeCart, readCartRaw, () => "{}");
   const cart = useMemo(() => parseCart(cartRaw), [cartRaw]);
   // Only products that still exist and are on sale count.
@@ -85,6 +94,15 @@ export default function Storefront({ products }: { products: PublicProduct[] }) 
 
   const [open, setOpen] = useState(false);
   const [success, setSuccess] = useState<Success | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [viewing, setViewing] = useState<PublicProduct | null>(null);
+  const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const toastSeq = useRef(0);
+
+  const q = query.trim().toLowerCase();
+  const shown = q ? products.filter((p) => `${p.name} ${p.description}`.toLowerCase().includes(q)) : products;
 
   function setQty(id: string, qty: number) {
     const next = { ...cart };
@@ -94,12 +112,21 @@ export default function Storefront({ products }: { products: PublicProduct[] }) 
   }
 
   function add(p: PublicProduct) {
+    if ((cart[p.id] ?? 0) >= MAX_QTY) return;
     setQty(p.id, (cart[p.id] ?? 0) + 1);
     track("AddToCart", { content_ids: [p.id], content_name: p.name, value: p.price, currency: site.currencyCode });
+    clearTimeout(toastTimer.current);
+    setToast({ id: ++toastSeq.current, text: `${p.name} added to cart` });
+    toastTimer.current = setTimeout(() => setToast(null), 1800);
   }
 
   function openCheckout() {
-    if (!count) return;
+    setMenuOpen(false);
+    setViewing(null);
+    if (!count) {
+      document.getElementById("products")?.scrollIntoView({ behavior: "smooth" });
+      return;
+    }
     setSuccess(null);
     setOpen(true);
     track("InitiateCheckout", { content_ids: lines.map((l) => l.id), num_items: count, value: total, currency: site.currencyCode });
@@ -119,121 +146,205 @@ export default function Storefront({ products }: { products: PublicProduct[] }) 
   const headerWa = whatsappLink(`Hello ${site.name}, I'd like to make an enquiry.`);
 
   return (
-    <div className="mx-auto min-h-dvh max-w-md bg-white sm:my-6 sm:min-h-0 sm:overflow-hidden sm:rounded-3xl sm:shadow-xl sm:ring-1 sm:ring-black/5">
+    <div className={`min-h-dvh bg-white ${count ? "pb-24" : ""}`}>
+      {/* Announcement bar */}
+      <div className="bg-navy px-4 py-2 text-center text-xs font-semibold text-white/90">
+        <TruckIcon className="mr-1.5 inline size-4 -translate-y-px text-brand" />
+        Delivery across Ghana<span className="hidden sm:inline"> · Order in 1 minute</span> · No payment online
+      </div>
+
       {/* Header */}
-      <header className="sticky top-0 z-30 flex items-center gap-3 bg-brand px-4 py-3 text-white shadow-md sm:rounded-t-3xl">
-        <Image src="/logo.png" alt={`${site.name} logo`} width={48} height={48} priority className="size-12 shrink-0" />
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-lg font-extrabold uppercase leading-tight tracking-wide">{site.name}</p>
-          <p className="truncate text-sm text-white/90">{site.tagline}</p>
-        </div>
-        {headerWa && (
-          <a
-            href={headerWa}
-            target="_blank"
-            rel="noopener"
-            aria-label="Chat with us on WhatsApp"
-            className="grid size-10 place-items-center rounded-full bg-white/15 transition active:scale-95 hover:bg-white/25"
-          >
-            <WhatsAppIcon className="size-6" />
-          </a>
-        )}
-        <button
-          type="button"
-          onClick={openCheckout}
-          aria-label={`Cart, ${count} item${count === 1 ? "" : "s"}`}
-          className="relative grid size-10 place-items-center rounded-full bg-white/15 transition active:scale-95 hover:bg-white/25"
-        >
-          <CartIcon className="size-6" />
-          {count > 0 && (
-            <span className="absolute -right-1 -top-1 grid min-w-5 place-items-center rounded-full bg-white px-1 text-xs font-extrabold text-brand">
-              {count}
+      <header className="sticky top-0 z-30 bg-brand text-white shadow-md">
+        <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-2.5">
+          <a href="#top" className="flex min-w-0 flex-1 items-center gap-3 md:flex-none">
+            <span className="grid size-11 shrink-0 place-items-center rounded-full bg-white shadow-sm">
+              <Image src="/logo.png" alt="" width={44} height={44} priority className="size-[92%]" />
             </span>
+            <span className="min-w-0">
+              <span className="block truncate text-base font-extrabold uppercase leading-tight sm:text-lg sm:tracking-wide">{site.name}</span>
+              <span className="block truncate text-xs text-white/90 sm:text-sm">{site.tagline}</span>
+            </span>
+          </a>
+
+          <nav aria-label="Main" className="ml-auto hidden items-center gap-1 md:flex">
+            {NAV.map((n) => (
+              <a key={n.href} href={n.href} className="rounded-full px-3 py-2 text-sm font-semibold text-white/90 transition hover:bg-white/15 hover:text-white">
+                {n.label}
+              </a>
+            ))}
+          </nav>
+
+          {headerWa && (
+            <a
+              href={headerWa}
+              target="_blank"
+              rel="noopener"
+              aria-label="Chat with us on WhatsApp"
+              className="hidden size-10 shrink-0 place-items-center rounded-full bg-white/15 transition active:scale-95 hover:bg-white/25 sm:grid"
+            >
+              <WhatsAppIcon className="size-6" />
+            </a>
           )}
-        </button>
-      </header>
-
-      <main className={count ? "pb-28" : "pb-8"}>
-        {/* Intro */}
-        <section className="px-4 pt-5">
-          <h1 className="text-[1.75rem] font-extrabold leading-tight text-ink">{site.heading}</h1>
-          <p className="mt-1 text-[15px] text-muted">{site.subheading}</p>
-        </section>
-
-        {/* Products */}
-        <section aria-label="Products" className="grid grid-cols-2 gap-3 px-4 pt-4">
-          {products.map((p) => {
-            const qty = cart[p.id] ?? 0;
-            return (
-              <article key={p.id} className="flex flex-col">
-                <div className="relative aspect-square overflow-hidden rounded-2xl border border-line bg-white">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={p.imageUrl ? optimizedImage(p.imageUrl, 400) : PLACEHOLDER}
-                    alt={p.name}
-                    loading="lazy"
-                    className="size-full object-contain p-2"
-                  />
-                  {qty > 0 && (
-                    <span className="absolute left-2 top-2 rounded-full bg-brand px-2 py-0.5 text-xs font-bold text-white shadow">
-                      {qty} in cart
-                    </span>
-                  )}
-                </div>
-                <h2 className="mt-2 line-clamp-2 text-base font-bold leading-snug text-ink">{p.name}</h2>
-                {p.description && <p className="mt-0.5 line-clamp-2 text-[13px] leading-snug text-muted">{p.description}</p>}
-                <div className="mt-auto pt-1">
-                  <p className="text-xl font-extrabold text-brand">{formatPrice(p.price)}</p>
-                  {qty === 0 ? (
-                    <button
-                      type="button"
-                      onClick={() => add(p)}
-                      className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl bg-brand py-2.5 text-sm font-bold uppercase tracking-wide text-white shadow-sm transition active:scale-[0.98] hover:bg-brand-dark"
-                    >
-                      <PlusIcon className="size-4" /> Add to cart
-                    </button>
-                  ) : (
-                    <Stepper
-                      className="mt-2"
-                      value={qty}
-                      label={p.name}
-                      onChange={(n) => (n > qty ? add(p) : setQty(p.id, n))}
-                    />
-                  )}
-                </div>
-              </article>
-            );
-          })}
-          {products.length === 0 && (
-            <p className="col-span-2 rounded-2xl bg-cream p-6 text-center text-muted">New products coming soon. Check back shortly!</p>
-          )}
-        </section>
-
-        {/* Trust strip */}
-        <section className="mx-4 mt-5 rounded-2xl bg-cream px-3 py-3">
-          <ul className="grid grid-cols-3 gap-2 text-center">
-            {site.trust.map((t) => {
-              const Icon = TRUST_ICONS[t.icon];
-              return (
-                <li key={t.text} className="flex flex-col items-center gap-1">
-                  <span className="grid size-9 place-items-center rounded-full bg-white text-brand">
-                    <Icon className="size-5" />
-                  </span>
-                  <span className="text-xs font-semibold leading-tight text-ink">{t.text}</span>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      </main>
-
-      {/* Cart bar: appears once something is in the cart */}
-      {count > 0 && !open && (
-        <div className="fixed inset-x-0 bottom-0 z-40 mx-auto max-w-md animate-fade-up border-t border-line bg-white/95 px-4 py-3 backdrop-blur">
           <button
             type="button"
             onClick={openCheckout}
-            className="flex w-full items-center gap-3 rounded-2xl bg-brand py-3 pl-4 pr-5 text-white shadow-lg shadow-brand/30 active:scale-[0.99]"
+            aria-label={`Cart, ${count} item${count === 1 ? "" : "s"}`}
+            className="relative grid size-10 shrink-0 place-items-center rounded-full bg-white/15 transition active:scale-95 hover:bg-white/25"
+          >
+            <CartIcon className="size-6" />
+            {count > 0 && (
+              <span key={count} className="absolute -right-1 -top-1 grid min-w-5 animate-pop place-items-center rounded-full bg-white px-1 text-xs font-extrabold text-brand">
+                {count}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setMenuOpen((o) => !o)}
+            aria-label={menuOpen ? "Close menu" : "Open menu"}
+            aria-expanded={menuOpen}
+            className="grid size-10 shrink-0 place-items-center rounded-full bg-white/15 transition active:scale-95 md:hidden"
+          >
+            {menuOpen ? <CloseIcon className="size-6" /> : <MenuIcon className="size-6" />}
+          </button>
+        </div>
+
+        {/* Mobile menu */}
+        {menuOpen && (
+          <nav aria-label="Mobile" className="animate-fade-in border-t border-white/20 bg-brand-dark md:hidden">
+            <ul className="mx-auto max-w-6xl px-2 py-2">
+              {NAV.map((n) => (
+                <li key={n.href}>
+                  <a href={n.href} onClick={() => setMenuOpen(false)} className="block rounded-xl px-3 py-3 font-semibold hover:bg-white/10">
+                    {n.label}
+                  </a>
+                </li>
+              ))}
+              {headerWa && (
+                <li>
+                  <a href={headerWa} target="_blank" rel="noopener" className="flex items-center gap-2 rounded-xl px-3 py-3 font-semibold hover:bg-white/10">
+                    <WhatsAppIcon className="size-5" /> Chat on WhatsApp
+                  </a>
+                </li>
+              )}
+            </ul>
+          </nav>
+        )}
+      </header>
+
+      <main id="top" className="mx-auto max-w-6xl">
+        {hero}
+
+        {/* Products */}
+        <section id="products" aria-labelledby="products-title" className="scroll-mt-20 px-4 pt-10 md:pt-14">
+          <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+            <div>
+              <h2 id="products-title" className="text-[1.75rem] font-extrabold leading-tight text-ink md:text-3xl">
+                {site.heading}
+              </h2>
+              <p className="mt-1 text-[15px] text-muted">{site.subheading}</p>
+            </div>
+            {products.length > 6 && (
+              <label className="relative block md:w-72">
+                <span className="sr-only">Search products</span>
+                <SearchIcon className="pointer-events-none absolute left-3.5 top-1/2 size-5 -translate-y-1/2 text-muted" />
+                <input
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Search products"
+                  className="w-full rounded-2xl border-2 border-line bg-white py-3 pl-11 pr-4 text-base outline-none transition focus:border-brand focus:ring-4 focus:ring-brand/15"
+                />
+              </label>
+            )}
+          </div>
+
+          <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-5 lg:grid-cols-4">
+            {shown.map((p) => {
+              const qty = cart[p.id] ?? 0;
+              return (
+                <article key={p.id} className="group flex flex-col rounded-3xl border border-line bg-white p-2 shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg md:p-3">
+                  <button
+                    type="button"
+                    onClick={() => setViewing(p)}
+                    aria-label={`View ${p.name}`}
+                    className="relative aspect-square overflow-hidden rounded-2xl bg-cream/60"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={p.imageUrl ? optimizedImage(p.imageUrl, 500) : PLACEHOLDER}
+                      alt={p.name}
+                      loading="lazy"
+                      className="size-full object-contain p-2 transition duration-300 group-hover:scale-105"
+                    />
+                    {qty > 0 && (
+                      <span className="absolute left-2 top-2 rounded-full bg-brand px-2 py-0.5 text-xs font-bold text-white shadow">
+                        {qty} in cart
+                      </span>
+                    )}
+                  </button>
+                  <div className="flex flex-1 flex-col px-1 pt-2">
+                    <h3 className="line-clamp-2 text-base font-bold leading-snug text-ink">
+                      <button type="button" onClick={() => setViewing(p)} className="text-left hover:text-brand">
+                        {p.name}
+                      </button>
+                    </h3>
+                    {p.description && <p className="mt-0.5 line-clamp-2 text-[13px] leading-snug text-muted">{p.description}</p>}
+                    <div className="mt-auto pt-1">
+                      <p className="text-xl font-extrabold text-brand">{formatPrice(p.price)}</p>
+                      {qty === 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => add(p)}
+                          className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl bg-brand py-2.5 text-sm font-bold uppercase tracking-wide text-white shadow-sm transition active:scale-[0.98] hover:bg-brand-dark"
+                        >
+                          <PlusIcon className="size-4" /> Add to cart
+                        </button>
+                      ) : (
+                        <Stepper className="mt-2" value={qty} label={p.name} onChange={(n) => (n > qty ? add(p) : setQty(p.id, n))} />
+                      )}
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+          {products.length === 0 && (
+            <p className="mt-5 rounded-3xl bg-cream p-8 text-center text-muted">New products coming soon. Check back shortly!</p>
+          )}
+          {products.length > 0 && shown.length === 0 && (
+            <p className="mt-5 rounded-3xl bg-cream p-8 text-center text-muted">
+              No products match &ldquo;{query}&rdquo;.{" "}
+              <button type="button" onClick={() => setQuery("")} className="font-semibold text-brand underline">
+                Show all
+              </button>
+            </p>
+          )}
+        </section>
+
+        {children}
+      </main>
+
+      {footer}
+
+      {/* "Added to cart" toast */}
+      {toast && (
+        <div
+          key={toast.id}
+          role="status"
+          className={`fixed inset-x-0 z-40 mx-auto flex w-fit max-w-[90vw] animate-fade-up items-center gap-2 rounded-full bg-ink px-4 py-2.5 text-sm font-semibold text-white shadow-xl ${count ? "bottom-24" : "bottom-6"}`}
+        >
+          <CheckIcon className="size-4 shrink-0 text-brand" /> <span className="truncate">{toast.text}</span>
+        </div>
+      )}
+
+      {/* Cart bar: appears once something is in the cart */}
+      {count > 0 && !open && (
+        <div className="fixed inset-x-0 bottom-0 z-40 animate-fade-up border-t border-line bg-white/95 px-4 py-3 backdrop-blur md:border-0 md:bg-transparent md:pb-5 md:backdrop-blur-none">
+          <button
+            type="button"
+            onClick={openCheckout}
+            className="mx-auto flex w-full max-w-md items-center gap-3 rounded-2xl bg-brand py-3 pl-4 pr-5 text-white shadow-lg shadow-brand/30 active:scale-[0.99] md:shadow-2xl"
           >
             <span className="relative">
               <CartIcon className="size-6" />
@@ -248,6 +359,17 @@ export default function Storefront({ products }: { products: PublicProduct[] }) 
             <span className="ml-auto whitespace-nowrap text-sm font-extrabold uppercase tracking-wide">Proceed to order →</span>
           </button>
         </div>
+      )}
+
+      {viewing && (
+        <QuickView
+          product={viewing}
+          qty={cart[viewing.id] ?? 0}
+          onAdd={() => add(viewing)}
+          onQty={(n) => setQty(viewing.id, n)}
+          onCheckout={openCheckout}
+          onClose={() => setViewing(null)}
+        />
       )}
 
       {open && (
@@ -267,6 +389,103 @@ export default function Storefront({ products }: { products: PublicProduct[] }) 
         />
       )}
     </div>
+  );
+}
+
+/** Shared modal shell: bottom sheet on phones, centred card on larger screens. */
+function Modal({ labelledBy, onClose, children }: { labelledBy: string; onClose: () => void; children: React.ReactNode }) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
+  useEffect(() => {
+    closeRef.current = onClose;
+  });
+
+  // On open only: lock page scroll behind the modal, focus it, close on Escape.
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && closeRef.current();
+    window.addEventListener("keydown", onKey);
+    panelRef.current?.focus();
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, []);
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6">
+      <button type="button" aria-label="Close" onClick={onClose} className="absolute inset-0 animate-fade-in bg-black/50 backdrop-blur-[2px]" />
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={labelledBy}
+        tabIndex={-1}
+        data-modal-panel
+        className="relative flex max-h-[92dvh] w-full max-w-md animate-sheet-up flex-col overflow-hidden rounded-t-3xl bg-cream shadow-2xl outline-none sm:max-h-[88dvh] sm:animate-fade-up sm:rounded-3xl"
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function ModalHeader({ id, title, onClose }: { id: string; title: string; onClose: () => void }) {
+  return (
+    <div className="flex items-center justify-between border-b border-line bg-white px-4 py-3">
+      <h2 id={id} className="truncate text-xl font-extrabold text-ink">
+        {title}
+      </h2>
+      <button type="button" onClick={onClose} aria-label="Close" className="grid size-9 shrink-0 place-items-center rounded-full bg-cream text-ink active:scale-95">
+        <CloseIcon className="size-5" />
+      </button>
+    </div>
+  );
+}
+
+type QuickViewProps = {
+  product: PublicProduct;
+  qty: number;
+  onAdd: () => void;
+  onQty: (n: number) => void;
+  onCheckout: () => void;
+  onClose: () => void;
+};
+
+function QuickView({ product: p, qty, onAdd, onQty, onCheckout, onClose }: QuickViewProps) {
+  return (
+    <Modal labelledBy="quickview-title" onClose={onClose}>
+      <ModalHeader id="quickview-title" title={p.name} onClose={onClose} />
+      <div className="overflow-y-auto">
+        <div className="bg-white p-4">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={p.imageUrl ? optimizedImage(p.imageUrl, 900) : PLACEHOLDER} alt={p.name} className="mx-auto aspect-square w-full max-w-sm rounded-2xl object-contain" />
+        </div>
+        <div className="space-y-3 p-4">
+          <p className="text-2xl font-extrabold text-brand">{formatPrice(p.price)}</p>
+          {p.description && <p className="whitespace-pre-line text-[15px] leading-relaxed text-ink/80">{p.description}</p>}
+          <ul className="space-y-1.5 text-sm text-muted">
+            <li className="flex items-center gap-2"><TruckIcon className="size-4 text-brand" /> Delivery across Ghana</li>
+            <li className="flex items-center gap-2"><PhoneIcon className="size-4 text-brand" /> We call to confirm before delivery</li>
+          </ul>
+        </div>
+      </div>
+      <div className="border-t border-line bg-white px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
+        {qty === 0 ? (
+          <button type="button" onClick={onAdd} className="flex w-full items-center justify-center gap-2 rounded-2xl bg-brand py-4 text-lg font-extrabold uppercase tracking-wide text-white shadow-lg shadow-brand/30 active:scale-[0.99]">
+            <PlusIcon className="size-5" /> Add to cart
+          </button>
+        ) : (
+          <div className="flex items-center gap-3">
+            <Stepper className="w-36 shrink-0" value={qty} label={p.name} onChange={(n) => (n > qty ? onAdd() : onQty(n))} />
+            <button type="button" onClick={onCheckout} className="flex-1 rounded-2xl bg-brand py-3.5 font-extrabold uppercase tracking-wide text-white shadow-lg shadow-brand/30 active:scale-[0.99]">
+              Proceed to order
+            </button>
+          </div>
+        )}
+      </div>
+    </Modal>
   );
 }
 
@@ -311,24 +530,6 @@ function CheckoutSheet({ lines, total, success, onQty, onClose, onSuccess }: She
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const panelRef = useRef<HTMLDivElement>(null);
-  const closeRef = useRef(onClose);
-  useEffect(() => {
-    closeRef.current = onClose;
-  });
-
-  // On open only: lock page scroll behind the sheet, focus it, close on Escape.
-  useEffect(() => {
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && closeRef.current();
-    window.addEventListener("keydown", onKey);
-    panelRef.current?.focus();
-    return () => {
-      document.body.style.overflow = prev;
-      window.removeEventListener("keydown", onKey);
-    };
-  }, []);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -365,7 +566,6 @@ function CheckoutSheet({ lines, total, success, onQty, onClose, onSuccess }: She
         items: data.items ?? lines,
         total: data.total,
       });
-      panelRef.current?.scrollTo({ top: 0 });
     } catch {
       setFormError("Network error. Check your connection and try again.");
     } finally {
@@ -374,24 +574,8 @@ function CheckoutSheet({ lines, total, success, onQty, onClose, onSuccess }: She
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center">
-      <button type="button" aria-label="Close" onClick={onClose} className="absolute inset-0 animate-fade-in bg-black/50" />
-      <div
-        ref={panelRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="checkout-title"
-        tabIndex={-1}
-        className="relative flex max-h-[92dvh] w-full max-w-md animate-sheet-up flex-col overflow-hidden rounded-t-3xl bg-cream shadow-2xl outline-none"
-      >
-        <div className="flex items-center justify-between border-b border-line bg-white px-4 py-3">
-          <h2 id="checkout-title" className="text-xl font-extrabold text-ink">
-            {success ? "Order received" : "Place Your Order"}
-          </h2>
-          <button type="button" onClick={onClose} aria-label="Close" className="grid size-9 place-items-center rounded-full bg-cream text-ink active:scale-95">
-            <CloseIcon className="size-5" />
-          </button>
-        </div>
+    <Modal labelledBy="checkout-title" onClose={onClose}>
+        <ModalHeader id="checkout-title" title={success ? "Order received" : "Place Your Order"} onClose={onClose} />
 
         {success ? (
           <div className="overflow-y-auto px-4 pb-6">
@@ -468,8 +652,7 @@ function CheckoutSheet({ lines, total, success, onQty, onClose, onSuccess }: She
             </div>
           </form>
         )}
-      </div>
-    </div>
+    </Modal>
   );
 }
 
