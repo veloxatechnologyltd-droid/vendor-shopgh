@@ -1,0 +1,20 @@
+@import "tailwindcss";
+
+@theme {
+  --color-brand: #f47920;
+  --color-brand-dark: #dd6510;
+  --color-cream: #fdf6ec;
+  --color-line: #f0e2cf;
+  --color-ink: #1f1f1f;
+  --color-muted: #6b6b6b;
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+}
+
+html {
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  background: #f6f3ef;
+  color: var(--color-ink);
+}
