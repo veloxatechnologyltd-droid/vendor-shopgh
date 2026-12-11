@@ -1,5 +1,5 @@
 import Image from "next/image";
-import { localPhone, site } from "@/lib/site";
+import { site } from "@/lib/site";
 import {
   ArrowDownIcon,
   CardIcon,
@@ -8,7 +8,6 @@ import {
   FacebookIcon,
   InstagramIcon,
   PhoneIcon,
-  PinIcon,
   ShieldIcon,
   TikTokIcon,
   TruckIcon,
@@ -165,85 +164,45 @@ export function Footer() {
   const year = new Date().getFullYear();
 
   return (
-    <footer id="contact" className="mt-14 scroll-mt-24 bg-navy text-white/80">
-      <div className="h-1.5 bg-gradient-to-r from-brand via-brand-dark to-blue" />
-      <div className="mx-auto grid max-w-6xl gap-8 px-5 py-10 md:grid-cols-[1.4fr_1fr_1fr] md:py-14">
-        <div>
-          <div className="flex items-center gap-3">
-            <span className="grid size-14 place-items-center rounded-full bg-white">
-              <Image src="/logo.png" alt="" width={56} height={56} className="size-[90%]" />
-            </span>
-            <div>
-              <p className="text-lg font-extrabold uppercase tracking-wide text-white">{site.name}</p>
-              <p className="text-sm text-white/70">{site.tagline}</p>
-            </div>
+    <footer className="mt-12 bg-navy text-white/75">
+      <div className="h-1 bg-gradient-to-r from-brand via-brand-dark to-blue" />
+      <div className="mx-auto flex max-w-6xl flex-col items-center gap-4 px-5 py-6 text-center md:flex-row md:justify-between md:text-left">
+        <div className="flex items-center gap-3">
+          <span className="grid size-11 shrink-0 place-items-center rounded-full bg-white">
+            <Image src="/logo.png" alt="" width={44} height={44} className="size-[90%]" />
+          </span>
+          <div>
+            <p className="font-extrabold uppercase tracking-wide text-white">{site.name}</p>
+            <p className="text-xs">{site.tagline}</p>
           </div>
-          <p className="mt-4 max-w-sm text-sm leading-relaxed">{site.about}</p>
-          {socials.length > 0 && (
-            <div className="mt-5 flex gap-2">
-              {socials.map(({ href, label, Icon }) => (
-                <a
-                  key={label}
-                  href={href}
-                  target="_blank"
-                  rel="noopener"
-                  aria-label={label}
-                  className="grid size-10 place-items-center rounded-full bg-white/10 text-white transition hover:bg-brand"
-                >
-                  <Icon className="size-5" />
-                </a>
-              ))}
-            </div>
-          )}
         </div>
 
-        <nav aria-label="Footer">
-          <p className="text-sm font-bold uppercase tracking-wider text-white">Shop</p>
-          <ul className="mt-3 space-y-2 text-sm">
-            <li><a href="#products" className="hover:text-brand">All products</a></li>
-            <li><a href="#how" className="hover:text-brand">How ordering works</a></li>
-            <li><a href="#faq" className="hover:text-brand">FAQ</a></li>
-            {waLink && (
-              <li>
-                <a href={waLink} target="_blank" rel="noopener" className="hover:text-brand">Track my order</a>
-              </li>
-            )}
-          </ul>
+        <nav aria-label="Footer" className="flex flex-wrap justify-center gap-x-5 gap-y-1 text-sm">
+          <a href="#products" className="hover:text-brand">Shop</a>
+          <a href="#how" className="hover:text-brand">How it works</a>
+          <a href="#faq" className="hover:text-brand">FAQ</a>
         </nav>
 
-        <div>
-          <p className="text-sm font-bold uppercase tracking-wider text-white">Contact us</p>
-          <ul className="mt-3 space-y-3 text-sm">
-            {site.whatsapp && (
-              <>
-                <li>
-                  <a href={waLink!} target="_blank" rel="noopener" className="flex items-center gap-2 hover:text-brand">
-                    <WhatsAppIcon className="size-5 text-[#25D366]" /> WhatsApp: {localPhone(site.whatsapp)}
-                  </a>
-                </li>
-                <li>
-                  <a href={`tel:+${site.whatsapp}`} className="flex items-center gap-2 hover:text-brand">
-                    <PhoneIcon className="size-5 text-brand" /> Call: {localPhone(site.whatsapp)}
-                  </a>
-                </li>
-              </>
-            )}
-            <li className="flex items-center gap-2">
-              <PinIcon className="size-5 text-brand" /> {site.location}
-            </li>
-            <li className="flex items-center gap-2">
-              <TruckIcon className="size-5 text-brand" /> Delivery across Ghana
-            </li>
-          </ul>
-        </div>
+        {socials.length > 0 && (
+          <div className="flex gap-2">
+            {socials.map(({ href, label, Icon }) => (
+              <a
+                key={label}
+                href={href}
+                target="_blank"
+                rel="noopener"
+                aria-label={label}
+                className="grid size-9 place-items-center rounded-full bg-white/10 text-white transition hover:bg-brand"
+              >
+                <Icon className="size-5" />
+              </a>
+            ))}
+          </div>
+        )}
       </div>
-
-      <div className="border-t border-white/10">
-        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-2 px-5 py-5 text-xs text-white/60 md:flex-row">
-          <p>© {year} {site.name}. All rights reserved.</p>
-          <p>Prices in Ghana Cedis (GH₵). No payment is taken on this website.</p>
-        </div>
-      </div>
+      <p className="border-t border-white/10 px-5 py-3 text-center text-xs text-white/55">
+        © {year} {site.name}. All rights reserved.
+      </p>
     </footer>
   );
 }

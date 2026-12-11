@@ -79,7 +79,6 @@ const NAV = [
   { href: "#products", label: "Shop" },
   { href: "#how", label: "How it works" },
   { href: "#faq", label: "FAQ" },
-  { href: "#contact", label: "Contact" },
 ];
 
 type StorefrontProps = { products: PublicProduct[]; hero?: React.ReactNode; footer?: React.ReactNode; children?: React.ReactNode };
