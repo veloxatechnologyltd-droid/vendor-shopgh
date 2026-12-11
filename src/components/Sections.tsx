@@ -1,87 +1,13 @@
 import Image from "next/image";
 import { site } from "@/lib/site";
 import {
-  ArrowDownIcon,
-  CardIcon,
   CartIcon,
-  ChevronIcon,
   FacebookIcon,
   InstagramIcon,
   PhoneIcon,
-  ShieldIcon,
   TikTokIcon,
   TruckIcon,
-  WhatsAppIcon,
 } from "./Icons";
-
-const waLink = site.whatsapp
-  ? `https://wa.me/${site.whatsapp}?text=${encodeURIComponent(`Hello ${site.name}, I'd like to make an enquiry.`)}`
-  : null;
-
-export function Hero() {
-  return (
-    <section className="px-4 pt-4 md:pt-8">
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-brand via-brand to-brand-dark px-5 py-7 text-white shadow-lg shadow-brand/25 md:px-10 md:py-12">
-        {/* Decorative shapes */}
-        <span aria-hidden className="absolute -right-16 -top-16 size-56 rounded-full bg-white/10" />
-        <span aria-hidden className="absolute -bottom-20 right-24 size-44 rounded-full bg-white/10" />
-        <span aria-hidden className="absolute -left-10 bottom-6 size-24 rounded-full bg-blue/25 blur-xl" />
-
-        <div className="relative grid items-center gap-6 md:grid-cols-[1fr_auto]">
-          <div>
-            <p className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold uppercase tracking-wide ring-1 ring-white/25">
-              <TruckIcon className="size-4" /> {site.hero.eyebrow}
-            </p>
-            <h1 className="mt-3 max-w-xl text-[2rem] font-extrabold leading-[1.1] md:text-5xl">{site.hero.title}</h1>
-            <p className="mt-3 max-w-lg text-[15px] text-white/90 md:text-lg">{site.hero.text}</p>
-            <div className="mt-5 flex flex-wrap gap-3">
-              <a
-                href="#products"
-                className="inline-flex items-center gap-2 rounded-2xl bg-white px-5 py-3 font-extrabold uppercase tracking-wide text-brand shadow-md transition active:scale-[0.98] hover:bg-cream"
-              >
-                Shop now <ArrowDownIcon className="size-4" />
-              </a>
-              {waLink && (
-                <a
-                  href={waLink}
-                  target="_blank"
-                  rel="noopener"
-                  className="inline-flex items-center gap-2 rounded-2xl bg-white/15 px-4 py-3 font-bold ring-1 ring-white/40 transition hover:bg-white/25"
-                >
-                  <WhatsAppIcon className="size-5" /> Ask us
-                </a>
-              )}
-            </div>
-          </div>
-          <div className="hidden md:block">
-            <div className="grid size-56 place-items-center rounded-full bg-white shadow-2xl ring-8 ring-white/20 lg:size-64">
-              <Image src="/logo.png" alt="" width={256} height={256} priority className="size-[88%]" />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Highlights */}
-      <ul className="mt-3 grid grid-cols-3 gap-2 md:mt-4 md:gap-4">
-        {[
-          { Icon: TruckIcon, title: "Nationwide delivery", text: "Anywhere in Ghana" },
-          { Icon: CardIcon, title: "No payment online", text: "Order now, confirm by phone" },
-          { Icon: ShieldIcon, title: "Quality products", text: "At fair, honest prices" },
-        ].map(({ Icon, title, text }) => (
-          <li key={title} className="flex flex-col items-center gap-1.5 rounded-2xl bg-cream px-2 py-3 text-center md:flex-row md:gap-3 md:px-4 md:text-left">
-            <span className="grid size-9 shrink-0 place-items-center rounded-full bg-white text-brand shadow-sm md:size-11">
-              <Icon className="size-5 md:size-6" />
-            </span>
-            <span>
-              <span className="block text-xs font-bold leading-tight text-ink md:text-sm">{title}</span>
-              <span className="hidden text-xs text-muted md:block">{text}</span>
-            </span>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
 
 export function HowItWorks() {
   return (
@@ -106,42 +32,6 @@ export function HowItWorks() {
           );
         })}
       </ol>
-    </section>
-  );
-}
-
-export function Faq() {
-  return (
-    <section id="faq" className="scroll-mt-24 px-4 pt-12 md:pt-16">
-      <SectionTitle eyebrow="Got questions?" title="Frequently asked questions" />
-      <div className="mx-auto mt-6 max-w-3xl space-y-2">
-        {site.faqs.map((f) => (
-          <details key={f.q} className="group rounded-2xl border border-line bg-white shadow-sm open:ring-2 open:ring-brand/20">
-            <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-4 font-bold text-ink [&::-webkit-details-marker]:hidden">
-              {f.q}
-              <ChevronIcon className="size-5 shrink-0 text-brand transition group-open:rotate-180" />
-            </summary>
-            <p className="px-4 pb-4 text-[15px] leading-relaxed text-muted">{f.a}</p>
-          </details>
-        ))}
-      </div>
-
-      {waLink && (
-        <div className="mx-auto mt-6 flex max-w-3xl flex-col items-center gap-3 rounded-3xl bg-navy px-5 py-6 text-center text-white md:flex-row md:justify-between md:text-left">
-          <div>
-            <p className="text-lg font-extrabold">Still have a question?</p>
-            <p className="text-sm text-white/75">Chat with us on WhatsApp. We&apos;re happy to help.</p>
-          </div>
-          <a
-            href={waLink}
-            target="_blank"
-            rel="noopener"
-            className="inline-flex shrink-0 items-center gap-2 rounded-2xl bg-[#25D366] px-5 py-3 font-bold text-white shadow-md transition active:scale-[0.98]"
-          >
-            <WhatsAppIcon className="size-5" /> Chat on WhatsApp
-          </a>
-        </div>
-      )}
     </section>
   );
 }
@@ -180,7 +70,6 @@ export function Footer() {
         <nav aria-label="Footer" className="flex flex-wrap justify-center gap-x-5 gap-y-1 text-sm">
           <a href="#products" className="hover:text-brand">Shop</a>
           <a href="#how" className="hover:text-brand">How it works</a>
-          <a href="#faq" className="hover:text-brand">FAQ</a>
         </nav>
 
         {socials.length > 0 && (

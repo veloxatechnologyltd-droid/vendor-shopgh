@@ -1,5 +1,5 @@
 import Storefront from "@/components/Storefront";
-import { Faq, Footer, Hero, HowItWorks } from "@/components/Sections";
+import { Footer, HowItWorks } from "@/components/Sections";
 import { getActiveProducts } from "@/lib/products";
 
 // Re-read products at most once a minute; admin edits revalidate immediately.
@@ -15,11 +15,9 @@ export default async function Home() {
   return (
     <Storefront
       products={products.map(({ id, name, description, price, imageUrl }) => ({ id, name, description, price, imageUrl }))}
-      hero={<Hero />}
       footer={<Footer />}
     >
       <HowItWorks />
-      <Faq />
     </Storefront>
   );
 }

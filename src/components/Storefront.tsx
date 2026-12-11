@@ -78,12 +78,11 @@ type Success = { orderId: string; name: string; phone: string; items: { name: st
 const NAV = [
   { href: "#products", label: "Shop" },
   { href: "#how", label: "How it works" },
-  { href: "#faq", label: "FAQ" },
 ];
 
-type StorefrontProps = { products: PublicProduct[]; hero?: React.ReactNode; footer?: React.ReactNode; children?: React.ReactNode };
+type StorefrontProps = { products: PublicProduct[]; footer?: React.ReactNode; children?: React.ReactNode };
 
-export default function Storefront({ products, hero, footer, children }: StorefrontProps) {
+export default function Storefront({ products, footer, children }: StorefrontProps) {
   const cartRaw = useSyncExternalStore(subscribeCart, readCartRaw, () => "{}");
   const cart = useMemo(() => parseCart(cartRaw), [cartRaw]);
   // Only products that still exist and are on sale count.
@@ -232,10 +231,8 @@ export default function Storefront({ products, hero, footer, children }: Storefr
       </header>
 
       <main id="top" className="mx-auto max-w-6xl">
-        {hero}
-
         {/* Products */}
-        <section id="products" aria-labelledby="products-title" className="scroll-mt-20 px-4 pt-10 md:pt-14">
+        <section id="products" aria-labelledby="products-title" className="scroll-mt-20 px-4 pt-6 md:pt-10">
           <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
             <div>
               <h2 id="products-title" className="text-[1.75rem] font-extrabold leading-tight text-ink md:text-3xl">
