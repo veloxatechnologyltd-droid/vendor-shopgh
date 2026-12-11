@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
-import { getProduct } from "@/lib/products";
+import { getActiveProducts } from "@/lib/products";
 import {
   UTM_KEYS,
   newOrderId,
   normalizeGhanaPhone,
+  type OrderItem,
   saveOrder,
 } from "@/lib/orders";
 
@@ -19,6 +20,22 @@ function rateLimited(ip: string) {
 
 const clean = (v: unknown, max: number) =>
   typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "";
+
+const MAX_QTY = 20; // per product
+const MAX_LINES = 20;
+
+/** Cart lines from the request: { items: [{ productId, quantity }] }, or the older single-product shape. */
+function requestedLines(body: Record<string, unknown>) {
+  const raw = Array.isArray(body.items) ? body.items : [{ productId: body.productId, quantity: body.quantity }];
+  const lines = new Map<string, number>();
+  for (const entry of raw.slice(0, MAX_LINES)) {
+    const e = (entry ?? {}) as Record<string, unknown>;
+    const id = clean(e.productId, 100);
+    const qty = Math.trunc(Number(e.quantity)) || 0;
+    if (id && qty > 0) lines.set(id, Math.min((lines.get(id) ?? 0) + qty, MAX_QTY));
+  }
+  return lines;
+}
 
 export async function POST(req: Request) {
   let body: Record<string, unknown>;
@@ -45,17 +62,24 @@ export async function POST(req: Request) {
   const location = clean(body.location, 200);
   const notes = clean(body.notes, 300);
   const phone = normalizeGhanaPhone(clean(body.phone, 30));
-  const quantity = Math.min(Math.max(Math.trunc(Number(body.quantity)) || 1, 1), 20);
 
   const errors: Record<string, string> = {};
   if (name.length < 2) errors.name = "Please enter your full name.";
   if (!phone) errors.phone = "Enter a valid Ghana number, e.g. 024 123 4567.";
   if (location.length < 3) errors.location = "Please enter your delivery location.";
 
-  const product = await getProduct(clean(body.productId, 100));
-  if (!product || !product.active) errors.productId = "Please choose a product.";
+  // Prices always come from the database, never from the browser.
+  const lines = requestedLines(body);
+  const catalog = new Map((await getActiveProducts()).map((p) => [p.id, p]));
+  const items: OrderItem[] = [];
+  for (const [id, quantity] of lines) {
+    const p = catalog.get(id);
+    if (p) items.push({ productId: p.id, name: p.name, price: p.price, quantity });
+  }
+  if (!items.length) errors.items = "Your cart is empty. Add a product first.";
+  else if (items.length < lines.size) errors.items = "Some items are no longer available. Please check your cart.";
 
-  if (Object.keys(errors).length || !product || !phone) {
+  if (Object.keys(errors).length || !phone) {
     return NextResponse.json({ error: "Please fix the highlighted fields.", errors }, { status: 400 });
   }
 
@@ -63,17 +87,14 @@ export async function POST(req: Request) {
   const utm = Object.fromEntries(UTM_KEYS.map((k) => [k, clean(utmIn[k], 200)]));
 
   const orderId = newOrderId();
-  const total = product.price * quantity;
+  const total = items.reduce((sum, i) => sum + i.price * i.quantity, 0);
   try {
     await saveOrder({
       id: orderId,
       name,
       phone,
       location,
-      productId: product.id,
-      productName: product.name,
-      quantity,
-      unitPrice: product.price,
+      items,
       total,
       notes,
       utm,
@@ -87,5 +108,10 @@ export async function POST(req: Request) {
     );
   }
 
-  return NextResponse.json({ ok: true, orderId, total, productName: product.name });
+  return NextResponse.json({
+    ok: true,
+    orderId,
+    total,
+    items: items.map(({ productId, name, price, quantity }) => ({ productId, name, price, quantity })),
+  });
 }

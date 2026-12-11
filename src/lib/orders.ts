@@ -13,15 +13,14 @@ export const UTM_KEYS = [
 export const ORDER_STATUSES = ["new", "called", "confirmed", "delivered", "cancelled"] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
+export type OrderItem = { productId: string; name: string; price: number; quantity: number };
+
 export type NewOrder = {
   id: string;
   name: string;
   phone: string;
   location: string;
-  productId: string;
-  productName: string;
-  quantity: number;
-  unitPrice: number;
+  items: OrderItem[];
   total: number;
   notes: string;
   utm: Record<string, string>;
@@ -40,6 +39,11 @@ export type Order = Omit<NewOrder, "utm"> & {
 const g = globalThis as typeof globalThis & { __vsgDemoOrders?: Order[] };
 const demoOrders: Order[] = (g.__vsgDemoOrders ??= []);
 
+/** "2 × Soundbar, 1 × Dumbbells" */
+export function itemsSummary(items: OrderItem[]) {
+  return items.map((i) => `${i.quantity} × ${i.name}`).join(", ");
+}
+
 export async function saveOrder(o: NewOrder) {
   const u = (k: (typeof UTM_KEYS)[number]) => o.utm[k] ?? "";
   if (!dbConfigured()) {
@@ -53,12 +57,16 @@ export async function saveOrder(o: NewOrder) {
     console.log("[orders] DATABASE_URL not set; order kept in memory:", o.id);
     return;
   }
+  // The flat columns stay filled so exports and older tooling keep working.
+  const single = o.items.length === 1 ? o.items[0] : null;
+  const units = o.items.reduce((n, i) => n + i.quantity, 0);
   await sql()`
     INSERT INTO orders (id, name, phone, location, product_id, product_name, quantity,
-      unit_price, total, notes, utm_source, utm_medium, utm_campaign, utm_content,
+      unit_price, total, items, notes, utm_source, utm_medium, utm_campaign, utm_content,
       utm_term, fbclid, landing_page)
-    VALUES (${o.id}, ${o.name}, ${o.phone}, ${o.location}, ${o.productId}, ${o.productName},
-      ${o.quantity}, ${o.unitPrice}, ${o.total}, ${o.notes}, ${u("utm_source")},
+    VALUES (${o.id}, ${o.name}, ${o.phone}, ${o.location}, ${single?.productId ?? null},
+      ${itemsSummary(o.items)}, ${units}, ${single?.price ?? null}, ${o.total},
+      ${JSON.stringify(o.items)}::jsonb, ${o.notes}, ${u("utm_source")},
       ${u("utm_medium")}, ${u("utm_campaign")}, ${u("utm_content")}, ${u("utm_term")},
       ${u("fbclid")}, ${o.landingPage})`;
 }
@@ -72,8 +80,9 @@ type Row = {
   product_id: string | null;
   product_name: string;
   quantity: number;
-  unit_price: string;
+  unit_price: string | null;
   total: string;
+  items: OrderItem[] | null;
   status: OrderStatus;
   notes: string;
   admin_notes: string;
@@ -86,10 +95,10 @@ const fromRow = (r: Row): Order => ({
   name: r.name,
   phone: r.phone,
   location: r.location,
-  productId: r.product_id ?? "",
-  productName: r.product_name,
-  quantity: r.quantity,
-  unitPrice: Number(r.unit_price),
+  // Orders placed before the cart existed have no items list: rebuild it from the flat columns.
+  items: r.items?.length
+    ? r.items.map((i) => ({ ...i, price: Number(i.price), quantity: Number(i.quantity) }))
+    : [{ productId: r.product_id ?? "", name: r.product_name, price: Number(r.unit_price), quantity: r.quantity }],
   total: Number(r.total),
   status: r.status,
   notes: r.notes,

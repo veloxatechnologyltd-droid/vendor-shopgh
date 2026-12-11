@@ -1,15 +1,18 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import Image from "next/image";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { formatPrice, optimizedImage, site } from "@/lib/site";
 import { track } from "@/lib/pixel";
 import {
-  BagIcon,
+  CartIcon,
   CheckIcon,
+  CloseIcon,
   MinusIcon,
   PhoneIcon,
   PlusIcon,
   ShieldIcon,
+  TrashIcon,
   TruckIcon,
   WhatsAppIcon,
 } from "./Icons";
@@ -24,28 +27,83 @@ export type PublicProduct = {
 
 const UTM_KEYS = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "fbclid"];
 const TRUST_ICONS = { truck: TruckIcon, phone: PhoneIcon, shield: ShieldIcon };
+const MAX_QTY = 20;
+const PLACEHOLDER = "https://placehold.co/600x600/png?text=No+image";
 
 function whatsappLink(message: string) {
   if (!site.whatsapp) return null;
   return `https://wa.me/${site.whatsapp}?text=${encodeURIComponent(message)}`;
 }
 
-type Success = { orderId: string; name: string; phone: string; productName: string; total: number; quantity: number };
+// ---- Cart: { productId: quantity }, kept in localStorage so a refresh doesn't empty it ----
+type Cart = Record<string, number>;
+const CART_KEY = "vsg_cart";
+const cartListeners = new Set<() => void>();
+
+function subscribeCart(fn: () => void) {
+  cartListeners.add(fn);
+  window.addEventListener("storage", fn);
+  return () => {
+    cartListeners.delete(fn);
+    window.removeEventListener("storage", fn);
+  };
+}
+function readCartRaw() {
+  try {
+    return localStorage.getItem(CART_KEY) ?? "{}";
+  } catch {
+    return "{}";
+  }
+}
+function writeCart(cart: Cart) {
+  try {
+    localStorage.setItem(CART_KEY, JSON.stringify(cart));
+  } catch {
+    /* private mode: cart still works until the page closes */
+  }
+  cartListeners.forEach((fn) => fn());
+}
+function parseCart(raw: string): Cart {
+  try {
+    const v = JSON.parse(raw);
+    return v && typeof v === "object" ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+type Line = PublicProduct & { quantity: number };
+type Success = { orderId: string; name: string; phone: string; items: { name: string; quantity: number }[]; total: number };
 
 export default function Storefront({ products }: { products: PublicProduct[] }) {
-  const [selectedId, setSelectedId] = useState(products[0]?.id ?? "");
-  const [quantity, setQuantity] = useState(1);
-  const [form, setForm] = useState({ name: "", phone: "", location: "", notes: "", website: "" });
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [formError, setFormError] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [success, setSuccess] = useState<Success | null>(null);
-  const [formVisible, setFormVisible] = useState(false);
-  const formRef = useRef<HTMLElement>(null);
-  const nameRef = useRef<HTMLInputElement>(null);
+  const cartRaw = useSyncExternalStore(subscribeCart, readCartRaw, () => "{}");
+  const cart = useMemo(() => parseCart(cartRaw), [cartRaw]);
+  // Only products that still exist and are on sale count.
+  const lines: Line[] = products.filter((p) => cart[p.id] > 0).map((p) => ({ ...p, quantity: Math.min(cart[p.id], MAX_QTY) }));
+  const count = lines.reduce((n, l) => n + l.quantity, 0);
+  const total = lines.reduce((sum, l) => sum + l.price * l.quantity, 0);
 
-  const selected = products.find((p) => p.id === selectedId);
-  const total = (selected?.price ?? 0) * quantity;
+  const [open, setOpen] = useState(false);
+  const [success, setSuccess] = useState<Success | null>(null);
+
+  function setQty(id: string, qty: number) {
+    const next = { ...cart };
+    if (qty <= 0) delete next[id];
+    else next[id] = Math.min(qty, MAX_QTY);
+    writeCart(next);
+  }
+
+  function add(p: PublicProduct) {
+    setQty(p.id, (cart[p.id] ?? 0) + 1);
+    track("AddToCart", { content_ids: [p.id], content_name: p.name, value: p.price, currency: site.currencyCode });
+  }
+
+  function openCheckout() {
+    if (!count) return;
+    setSuccess(null);
+    setOpen(true);
+    track("InitiateCheckout", { content_ids: lines.map((l) => l.id), num_items: count, value: total, currency: site.currencyCode });
+  }
 
   // First-touch attribution: keep the ad's UTM params for the whole visit.
   useEffect(() => {
@@ -58,79 +116,13 @@ export default function Storefront({ products }: { products: PublicProduct[] }) 
     }
   }, []);
 
-  // Hide the sticky bar once the form is on screen.
-  useEffect(() => {
-    const el = formRef.current;
-    if (!el) return;
-    const obs = new IntersectionObserver(([e]) => setFormVisible(e.isIntersecting), { threshold: 0.15 });
-    obs.observe(el);
-    return () => obs.disconnect();
-  }, []);
-
-  function goToForm(productId?: string) {
-    if (productId) {
-      setSelectedId(productId);
-      const p = products.find((x) => x.id === productId);
-      if (p) track("AddToCart", { content_ids: [p.id], content_name: p.name, value: p.price, currency: site.currencyCode });
-    }
-    formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-    setTimeout(() => nameRef.current?.focus({ preventScroll: true }), 500);
-  }
-
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    if (submitting) return;
-    setSubmitting(true);
-    setErrors({});
-    setFormError("");
-    try {
-      const res = await fetch("/api/orders", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...form,
-          productId: selectedId,
-          quantity,
-          utm: JSON.parse(sessionStorage.getItem("vsg_utm") ?? "{}"),
-          landingPage: sessionStorage.getItem("vsg_landing") ?? window.location.href,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setErrors(data.errors ?? {});
-        setFormError(data.error ?? "Something went wrong. Please try again.");
-        return;
-      }
-      track(
-        "Lead",
-        { content_ids: [selectedId], content_name: data.productName, value: data.total, currency: site.currencyCode },
-        data.orderId,
-      );
-      setSuccess({
-        orderId: data.orderId,
-        name: form.name.trim().split(" ")[0],
-        phone: form.phone,
-        productName: data.productName,
-        total: data.total,
-        quantity,
-      });
-      formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-    } catch {
-      setFormError("Network error. Check your connection and try again.");
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
   const headerWa = whatsappLink(`Hello ${site.name}, I'd like to make an enquiry.`);
 
   return (
     <div className="mx-auto min-h-dvh max-w-md bg-white sm:my-6 sm:min-h-0 sm:overflow-hidden sm:rounded-3xl sm:shadow-xl sm:ring-1 sm:ring-black/5">
       {/* Header */}
       <header className="sticky top-0 z-30 flex items-center gap-3 bg-brand px-4 py-3 text-white shadow-md sm:rounded-t-3xl">
-        <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-white text-brand">
-          <BagIcon className="size-6" />
-        </div>
+        <Image src="/logo.png" alt={`${site.name} logo`} width={48} height={48} priority className="size-12 shrink-0" />
         <div className="min-w-0 flex-1">
           <p className="truncate text-lg font-extrabold uppercase leading-tight tracking-wide">{site.name}</p>
           <p className="truncate text-sm text-white/90">{site.tagline}</p>
@@ -146,9 +138,22 @@ export default function Storefront({ products }: { products: PublicProduct[] }) 
             <WhatsAppIcon className="size-6" />
           </a>
         )}
+        <button
+          type="button"
+          onClick={openCheckout}
+          aria-label={`Cart, ${count} item${count === 1 ? "" : "s"}`}
+          className="relative grid size-10 place-items-center rounded-full bg-white/15 transition active:scale-95 hover:bg-white/25"
+        >
+          <CartIcon className="size-6" />
+          {count > 0 && (
+            <span className="absolute -right-1 -top-1 grid min-w-5 place-items-center rounded-full bg-white px-1 text-xs font-extrabold text-brand">
+              {count}
+            </span>
+          )}
+        </button>
       </header>
 
-      <main className="pb-28">
+      <main className={count ? "pb-28" : "pb-8"}>
         {/* Intro */}
         <section className="px-4 pt-5">
           <h1 className="text-[1.75rem] font-extrabold leading-tight text-ink">{site.heading}</h1>
@@ -157,31 +162,48 @@ export default function Storefront({ products }: { products: PublicProduct[] }) 
 
         {/* Products */}
         <section aria-label="Products" className="grid grid-cols-2 gap-3 px-4 pt-4">
-          {products.map((p) => (
-            <article key={p.id} className="flex flex-col">
-              <div className="relative aspect-square overflow-hidden rounded-2xl border border-line bg-white">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={p.imageUrl ? optimizedImage(p.imageUrl, 400) : "https://placehold.co/600x600/png?text=No+image"}
-                  alt={p.name}
-                  loading="lazy"
-                  className="size-full object-contain p-2"
-                />
-              </div>
-              <h2 className="mt-2 line-clamp-2 text-base font-bold leading-snug text-ink">{p.name}</h2>
-              {p.description && <p className="mt-0.5 line-clamp-2 text-[13px] leading-snug text-muted">{p.description}</p>}
-              <div className="mt-auto pt-1">
-                <p className="text-xl font-extrabold text-brand">{formatPrice(p.price)}</p>
-                <button
-                  type="button"
-                  onClick={() => goToForm(p.id)}
-                  className="mt-2 w-full rounded-xl bg-brand py-2.5 text-sm font-bold uppercase tracking-wide text-white shadow-sm transition active:scale-[0.98] hover:bg-brand-dark"
-                >
-                  Order now
-                </button>
-              </div>
-            </article>
-          ))}
+          {products.map((p) => {
+            const qty = cart[p.id] ?? 0;
+            return (
+              <article key={p.id} className="flex flex-col">
+                <div className="relative aspect-square overflow-hidden rounded-2xl border border-line bg-white">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={p.imageUrl ? optimizedImage(p.imageUrl, 400) : PLACEHOLDER}
+                    alt={p.name}
+                    loading="lazy"
+                    className="size-full object-contain p-2"
+                  />
+                  {qty > 0 && (
+                    <span className="absolute left-2 top-2 rounded-full bg-brand px-2 py-0.5 text-xs font-bold text-white shadow">
+                      {qty} in cart
+                    </span>
+                  )}
+                </div>
+                <h2 className="mt-2 line-clamp-2 text-base font-bold leading-snug text-ink">{p.name}</h2>
+                {p.description && <p className="mt-0.5 line-clamp-2 text-[13px] leading-snug text-muted">{p.description}</p>}
+                <div className="mt-auto pt-1">
+                  <p className="text-xl font-extrabold text-brand">{formatPrice(p.price)}</p>
+                  {qty === 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => add(p)}
+                      className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl bg-brand py-2.5 text-sm font-bold uppercase tracking-wide text-white shadow-sm transition active:scale-[0.98] hover:bg-brand-dark"
+                    >
+                      <PlusIcon className="size-4" /> Add to cart
+                    </button>
+                  ) : (
+                    <Stepper
+                      className="mt-2"
+                      value={qty}
+                      label={p.name}
+                      onChange={(n) => (n > qty ? add(p) : setQty(p.id, n))}
+                    />
+                  )}
+                </div>
+              </article>
+            );
+          })}
           {products.length === 0 && (
             <p className="col-span-2 rounded-2xl bg-cream p-6 text-center text-muted">New products coming soon. Check back shortly!</p>
           )}
@@ -203,88 +225,235 @@ export default function Storefront({ products }: { products: PublicProduct[] }) 
             })}
           </ul>
         </section>
+      </main>
 
-        {/* Order form */}
-        <section ref={formRef} id="order" className="mt-6 scroll-mt-20 border-t border-line bg-cream px-4 pb-8 pt-6">
-          {success ? (
-            <SuccessPanel success={success} onReset={() => { setSuccess(null); setQuantity(1); setForm((f) => ({ ...f, notes: "" })); }} />
-          ) : (
-            <form onSubmit={submit} noValidate className="space-y-4">
-              <div>
-                <h2 className="text-2xl font-extrabold text-ink">Place Your Order</h2>
-                <p className="mt-1 text-sm text-muted">Fill in your details and we&apos;ll call you to confirm delivery.</p>
+      {/* Cart bar: appears once something is in the cart */}
+      {count > 0 && !open && (
+        <div className="fixed inset-x-0 bottom-0 z-40 mx-auto max-w-md animate-fade-up border-t border-line bg-white/95 px-4 py-3 backdrop-blur">
+          <button
+            type="button"
+            onClick={openCheckout}
+            className="flex w-full items-center gap-3 rounded-2xl bg-brand py-3 pl-4 pr-5 text-white shadow-lg shadow-brand/30 active:scale-[0.99]"
+          >
+            <span className="relative">
+              <CartIcon className="size-6" />
+              <span className="absolute -right-2 -top-2 grid min-w-5 place-items-center rounded-full bg-white px-1 text-xs font-extrabold text-brand">
+                {count}
+              </span>
+            </span>
+            <span className="ml-1 whitespace-nowrap text-left text-xs font-semibold leading-tight text-white/90">
+              {count} item{count === 1 ? "" : "s"}
+              <span className="block text-base font-extrabold text-white">{formatPrice(total)}</span>
+            </span>
+            <span className="ml-auto whitespace-nowrap text-sm font-extrabold uppercase tracking-wide">Proceed to order →</span>
+          </button>
+        </div>
+      )}
+
+      {open && (
+        <CheckoutSheet
+          lines={lines}
+          total={total}
+          success={success}
+          onQty={setQty}
+          onClose={() => {
+            setOpen(false);
+            setSuccess(null);
+          }}
+          onSuccess={(s) => {
+            setSuccess(s);
+            writeCart({});
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function Stepper({ value, label, onChange, className = "" }: { value: number; label: string; onChange: (n: number) => void; className?: string }) {
+  return (
+    <div className={`flex items-center justify-between rounded-xl border-2 border-brand bg-white p-1 ${className}`}>
+      <button
+        type="button"
+        aria-label={`Remove one ${label}`}
+        onClick={() => onChange(value - 1)}
+        className="grid size-8 place-items-center rounded-lg bg-cream text-ink active:scale-95"
+      >
+        {value === 1 ? <TrashIcon className="size-4" /> : <MinusIcon className="size-4" />}
+      </button>
+      <span className="text-base font-extrabold tabular-nums text-ink" aria-live="polite">
+        {value}
+      </span>
+      <button
+        type="button"
+        aria-label={`Add one more ${label}`}
+        onClick={() => onChange(value + 1)}
+        disabled={value >= MAX_QTY}
+        className="grid size-8 place-items-center rounded-lg bg-brand text-white active:scale-95 disabled:opacity-40"
+      >
+        <PlusIcon className="size-4" />
+      </button>
+    </div>
+  );
+}
+
+type SheetProps = {
+  lines: Line[];
+  total: number;
+  success: Success | null;
+  onQty: (id: string, qty: number) => void;
+  onClose: () => void;
+  onSuccess: (s: Success) => void;
+};
+
+function CheckoutSheet({ lines, total, success, onQty, onClose, onSuccess }: SheetProps) {
+  const [form, setForm] = useState({ name: "", phone: "", location: "", notes: "", website: "" });
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
+  useEffect(() => {
+    closeRef.current = onClose;
+  });
+
+  // On open only: lock page scroll behind the sheet, focus it, close on Escape.
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && closeRef.current();
+    window.addEventListener("keydown", onKey);
+    panelRef.current?.focus();
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, []);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (submitting || !lines.length) return;
+    setSubmitting(true);
+    setErrors({});
+    setFormError("");
+    try {
+      const res = await fetch("/api/orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...form,
+          items: lines.map((l) => ({ productId: l.id, quantity: l.quantity })),
+          utm: JSON.parse(sessionStorage.getItem("vsg_utm") ?? "{}"),
+          landingPage: sessionStorage.getItem("vsg_landing") ?? window.location.href,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setErrors(data.errors ?? {});
+        setFormError(data.errors?.items ?? data.error ?? "Something went wrong. Please try again.");
+        return;
+      }
+      track(
+        "Lead",
+        { content_ids: lines.map((l) => l.id), num_items: lines.length, value: data.total, currency: site.currencyCode },
+        data.orderId,
+      );
+      onSuccess({
+        orderId: data.orderId,
+        name: form.name.trim().split(" ")[0],
+        phone: form.phone,
+        items: data.items ?? lines,
+        total: data.total,
+      });
+      panelRef.current?.scrollTo({ top: 0 });
+    } catch {
+      setFormError("Network error. Check your connection and try again.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center">
+      <button type="button" aria-label="Close" onClick={onClose} className="absolute inset-0 animate-fade-in bg-black/50" />
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="checkout-title"
+        tabIndex={-1}
+        className="relative flex max-h-[92dvh] w-full max-w-md animate-sheet-up flex-col overflow-hidden rounded-t-3xl bg-cream shadow-2xl outline-none"
+      >
+        <div className="flex items-center justify-between border-b border-line bg-white px-4 py-3">
+          <h2 id="checkout-title" className="text-xl font-extrabold text-ink">
+            {success ? "Order received" : "Place Your Order"}
+          </h2>
+          <button type="button" onClick={onClose} aria-label="Close" className="grid size-9 place-items-center rounded-full bg-cream text-ink active:scale-95">
+            <CloseIcon className="size-5" />
+          </button>
+        </div>
+
+        {success ? (
+          <div className="overflow-y-auto px-4 pb-6">
+            <SuccessPanel success={success} onDone={onClose} />
+          </div>
+        ) : lines.length === 0 ? (
+          <div className="p-6 text-center">
+            <p className="text-muted">Your cart is empty.</p>
+            <button type="button" onClick={onClose} className="mt-4 w-full rounded-2xl bg-brand py-3.5 font-bold text-white">
+              Continue shopping
+            </button>
+          </div>
+        ) : (
+          <form onSubmit={submit} noValidate className="flex min-h-0 flex-1 flex-col">
+            <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
+              {/* Cart */}
+              <ul className="space-y-2">
+                {lines.map((l) => (
+                  <li key={l.id} className="flex items-center gap-3 rounded-2xl bg-white p-2 ring-1 ring-line">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={l.imageUrl ? optimizedImage(l.imageUrl, 96) : PLACEHOLDER} alt="" className="size-14 shrink-0 rounded-xl object-contain" />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-semibold text-ink">{l.name}</p>
+                      <p className="text-sm font-bold text-brand">{formatPrice(l.price * l.quantity)}</p>
+                    </div>
+                    <Stepper className="w-28 shrink-0" value={l.quantity} label={l.name} onChange={(n) => onQty(l.id, n)} />
+                  </li>
+                ))}
+              </ul>
+              <button type="button" onClick={onClose} className="text-sm font-semibold text-brand underline underline-offset-2">
+                + Add more products
+              </button>
+
+              <div className="space-y-3">
+                <p className="text-sm text-muted">Fill in your details and we&apos;ll call you to confirm delivery.</p>
+                <Field label="Full name" error={errors.name}>
+                  <input name="name" autoComplete="name" placeholder="Full name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={inputCls(errors.name)} required />
+                </Field>
+                <Field label="Phone number" error={errors.phone}>
+                  <input name="phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="Phone number (e.g. 024 123 4567)" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className={inputCls(errors.phone)} required />
+                </Field>
+                <Field label="Delivery location" error={errors.location}>
+                  <input name="location" autoComplete="street-address" placeholder="Delivery location (town, area, landmark)" value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} className={inputCls(errors.location)} required />
+                </Field>
+                <Field label="Note (optional)">
+                  <textarea name="notes" rows={2} placeholder="Anything we should know? (optional)" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className={`${inputCls()} resize-none`} />
+                </Field>
+                {/* Honeypot */}
+                <input type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden className="hidden" value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} />
               </div>
+            </div>
 
-              {/* Product choice */}
-              <fieldset>
-                <legend className="mb-2 text-sm font-semibold text-ink">Product</legend>
-                <div className="space-y-2">
-                  {products.map((p) => {
-                    const active = p.id === selectedId;
-                    return (
-                      <label
-                        key={p.id}
-                        className={`flex cursor-pointer items-center gap-3 rounded-2xl border-2 bg-white p-2 pr-3 transition ${active ? "border-brand shadow-sm" : "border-line"}`}
-                      >
-                        <input type="radio" name="product" value={p.id} checked={active} onChange={() => setSelectedId(p.id)} className="sr-only" />
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={p.imageUrl ? optimizedImage(p.imageUrl, 96) : "https://placehold.co/120x120/png"} alt="" className="size-12 shrink-0 rounded-lg object-contain" />
-                        <span className="min-w-0 flex-1 truncate font-semibold text-ink">{p.name}</span>
-                        <span className="font-bold text-brand">{formatPrice(p.price)}</span>
-                        <span className={`grid size-5 shrink-0 place-items-center rounded-full border-2 ${active ? "border-brand bg-brand text-white" : "border-line"}`}>
-                          {active && <CheckIcon className="size-3" />}
-                        </span>
-                      </label>
-                    );
-                  })}
-                </div>
-                {errors.productId && <p className="mt-1 text-sm text-red-600">{errors.productId}</p>}
-              </fieldset>
-
-              {/* Quantity */}
-              <div className="flex items-center justify-between rounded-2xl border border-line bg-white px-4 py-2.5">
-                <span className="font-semibold text-ink">Quantity</span>
-                <div className="flex items-center gap-3">
-                  <button type="button" aria-label="Decrease quantity" onClick={() => setQuantity((q) => Math.max(1, q - 1))} className="grid size-9 place-items-center rounded-full bg-cream text-ink active:scale-95 disabled:opacity-40" disabled={quantity <= 1}>
-                    <MinusIcon className="size-4" />
-                  </button>
-                  <span className="w-6 text-center text-lg font-bold tabular-nums" aria-live="polite">{quantity}</span>
-                  <button type="button" aria-label="Increase quantity" onClick={() => setQuantity((q) => Math.min(20, q + 1))} className="grid size-9 place-items-center rounded-full bg-cream text-ink active:scale-95">
-                    <PlusIcon className="size-4" />
-                  </button>
-                </div>
+            {/* Footer: total + submit always visible */}
+            <div className="border-t border-line bg-white px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
+              {formError && <p role="alert" className="mb-2 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{formError}</p>}
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-sm text-muted">Total</span>
+                <span className="text-xl font-extrabold text-ink">{formatPrice(total)}</span>
               </div>
-
-              <Field label="Full name" error={errors.name}>
-                <input ref={nameRef} name="name" autoComplete="name" placeholder="Full name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={inputCls(errors.name)} required />
-              </Field>
-              <Field label="Phone number" error={errors.phone}>
-                <input name="phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="Phone number (e.g. 024 123 4567)" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className={inputCls(errors.phone)} required />
-              </Field>
-              <Field label="Delivery location" error={errors.location}>
-                <input name="location" autoComplete="street-address" placeholder="Delivery location (town, area, landmark)" value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} className={inputCls(errors.location)} required />
-              </Field>
-              <Field label="Note (optional)">
-                <textarea name="notes" rows={2} placeholder="Anything we should know? (optional)" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className={`${inputCls()} resize-none`} />
-              </Field>
-
-              {/* Honeypot */}
-              <input type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden className="hidden" value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} />
-
-              {selected && (
-                <div className="flex items-center justify-between rounded-2xl bg-white px-4 py-3 ring-1 ring-line">
-                  <span className="text-sm text-muted">
-                    Total ({quantity} × {formatPrice(selected.price)})
-                  </span>
-                  <span className="text-xl font-extrabold text-ink">{formatPrice(total)}</span>
-                </div>
-              )}
-
-              {formError && <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{formError}</p>}
-
               <button
                 type="submit"
-                disabled={submitting || products.length === 0}
+                disabled={submitting}
                 className="flex w-full items-center justify-center gap-2 rounded-2xl bg-brand py-4 text-lg font-extrabold uppercase tracking-wide text-white shadow-lg shadow-brand/30 transition active:scale-[0.99] hover:bg-brand-dark disabled:opacity-60"
               >
                 {submitting ? (
@@ -295,20 +464,11 @@ export default function Storefront({ products }: { products: PublicProduct[] }) 
                   "Submit order"
                 )}
               </button>
-              <p className="text-center text-xs text-muted">No payment needed now. We&apos;ll call you to confirm.</p>
-            </form>
-          )}
-        </section>
-      </main>
-
-      {/* Sticky mobile CTA */}
-      {!formVisible && !success && products.length > 0 && (
-        <div className="fixed inset-x-0 bottom-0 z-40 mx-auto max-w-md border-t border-line bg-white/95 px-4 py-3 backdrop-blur">
-          <button type="button" onClick={() => goToForm()} className="w-full rounded-2xl bg-brand py-3.5 text-base font-extrabold uppercase tracking-wide text-white shadow-lg shadow-brand/30 active:scale-[0.99]">
-            Order now
-          </button>
-        </div>
-      )}
+              <p className="mt-2 text-center text-xs text-muted">No payment needed now. We&apos;ll call you to confirm.</p>
+            </div>
+          </form>
+        )}
+      </div>
     </div>
   );
 }
@@ -327,31 +487,41 @@ function Field({ label, error, children }: { label: string; error?: string; chil
   );
 }
 
-function SuccessPanel({ success, onReset }: { success: Success; onReset: () => void }) {
-  const wa = whatsappLink(
-    `Hello ${site.name}, I just placed order ${success.orderId}: ${success.quantity} × ${success.productName} (${formatPrice(success.total)}).`,
-  );
+function SuccessPanel({ success, onDone }: { success: Success; onDone: () => void }) {
+  const summary = success.items.map((i) => `${i.quantity} × ${i.name}`).join(", ");
+  const wa = whatsappLink(`Hello ${site.name}, I just placed order ${success.orderId}: ${summary} (${formatPrice(success.total)}).`);
   return (
-    <div className="py-4 text-center" role="status">
+    <div className="py-5 text-center" role="status">
       <div className="mx-auto grid size-16 place-items-center rounded-full bg-brand text-white shadow-lg shadow-brand/30">
         <CheckIcon className="size-8" />
       </div>
-      <h2 className="mt-4 text-2xl font-extrabold text-ink">Thank you{success.name ? `, ${success.name}` : ""}!</h2>
+      <h3 className="mt-4 text-2xl font-extrabold text-ink">Thank you{success.name ? `, ${success.name}` : ""}!</h3>
       <p className="mt-2 text-muted">
         Your order has been received. We&apos;ll call you on <span className="font-semibold text-ink">{success.phone}</span> shortly to confirm delivery.
       </p>
-      <div className="mx-auto mt-4 max-w-xs rounded-2xl bg-white p-4 text-left text-sm ring-1 ring-line">
-        <div className="flex justify-between"><span className="text-muted">Order</span><span className="font-semibold">{success.orderId}</span></div>
-        <div className="mt-1 flex justify-between gap-3"><span className="text-muted">Item</span><span className="text-right font-semibold">{success.quantity} × {success.productName}</span></div>
-        <div className="mt-1 flex justify-between"><span className="text-muted">Total</span><span className="font-bold text-brand">{formatPrice(success.total)}</span></div>
+      <div className="mx-auto mt-4 rounded-2xl bg-white p-4 text-left text-sm ring-1 ring-line">
+        <div className="flex justify-between">
+          <span className="text-muted">Order</span>
+          <span className="font-semibold">{success.orderId}</span>
+        </div>
+        {success.items.map((i) => (
+          <div key={i.name} className="mt-1 flex justify-between gap-3">
+            <span className="text-muted">{i.quantity} ×</span>
+            <span className="text-right font-semibold">{i.name}</span>
+          </div>
+        ))}
+        <div className="mt-2 flex justify-between border-t border-line pt-2">
+          <span className="text-muted">Total</span>
+          <span className="font-bold text-brand">{formatPrice(success.total)}</span>
+        </div>
       </div>
       {wa && (
         <a href={wa} target="_blank" rel="noopener" className="mt-5 flex w-full items-center justify-center gap-2 rounded-2xl bg-[#25D366] py-3.5 font-bold text-white shadow-md active:scale-[0.99]">
           <WhatsAppIcon className="size-6" /> Chat with us on WhatsApp
         </a>
       )}
-      <button type="button" onClick={onReset} className="mt-3 w-full rounded-2xl border-2 border-line bg-white py-3 font-semibold text-ink">
-        Place another order
+      <button type="button" onClick={onDone} className="mt-3 w-full rounded-2xl border-2 border-line bg-white py-3 font-semibold text-ink">
+        Continue shopping
       </button>
     </div>
   );

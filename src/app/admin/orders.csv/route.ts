@@ -1,5 +1,5 @@
 import { isAdmin } from "@/lib/auth";
-import { UTM_KEYS, listOrders } from "@/lib/orders";
+import { UTM_KEYS, itemsSummary, listOrders } from "@/lib/orders";
 
 export const dynamic = "force-dynamic";
 
@@ -21,13 +21,12 @@ export async function GET() {
 
   const orders = await listOrders(undefined, 100_000);
   const header = [
-    "Date", "Order ID", "Status", "Name", "Phone", "Location", "Product", "Qty",
-    "Unit price", "Total", "Customer note", "Admin notes", ...UTM_KEYS, "Landing page",
+    "Date", "Order ID", "Status", "Name", "Phone", "Location", "Items", "Qty", "Total", "Customer note", "Admin notes", ...UTM_KEYS, "Landing page",
   ];
   const rows = orders.map((o) => [
     o.createdAt.toLocaleString("en-GB", { timeZone: "Africa/Accra" }),
-    o.id, o.status, o.name, localPhone(o.phone), o.location, o.productName, o.quantity,
-    o.unitPrice, o.total, o.notes, o.adminNotes, ...UTM_KEYS.map((k) => o.utm[k]), o.landingPage,
+    o.id, o.status, o.name, localPhone(o.phone), o.location, itemsSummary(o.items),
+    o.items.reduce((n, i) => n + i.quantity, 0), o.total, o.notes, o.adminNotes, ...UTM_KEYS.map((k) => o.utm[k]), o.landingPage,
   ]);
   const csv = [header, ...rows].map((r) => r.map(cell).join(",")).join("\r\n");
   const date = new Date().toISOString().slice(0, 10);

@@ -37,3 +37,9 @@ CREATE TABLE IF NOT EXISTS orders (
 
 CREATE INDEX IF NOT EXISTS orders_created_at_idx ON orders (created_at DESC);
 CREATE INDEX IF NOT EXISTS orders_status_idx ON orders (status, created_at DESC);
+
+-- Cart orders: one order can hold several products.
+-- items = [{ "productId", "name", "price", "quantity" }]. product_name holds a readable
+-- summary ("2 × A, 1 × B"), quantity the total units, unit_price is null for mixed orders.
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS items jsonb NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE orders ALTER COLUMN unit_price DROP NOT NULL;

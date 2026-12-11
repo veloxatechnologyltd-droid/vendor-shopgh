@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import Image from "next/image";
 import { adminConfigured, isAdmin } from "@/lib/auth";
 import { dbConfigured } from "@/lib/db";
-import { ORDER_STATUSES, listOrders, orderCounts, type Order, type OrderStatus } from "@/lib/orders";
+import { ORDER_STATUSES, itemsSummary, listOrders, orderCounts, type Order, type OrderStatus } from "@/lib/orders";
 import { getAllProducts } from "@/lib/products";
 import { formatPrice, site } from "@/lib/site";
 import { LoginForm, OrderForm, ProductForm } from "./AdminForms";
@@ -131,7 +132,7 @@ async function OrdersTab({ status }: { status?: OrderStatus }) {
 
 function OrderCard({ order: o }: { order: Order }) {
   const waDigits = o.phone.replace(/\D/g, "");
-  const waText = `Hello ${o.name.split(" ")[0]}, this is ${site.name} about your order ${o.id} (${o.quantity} × ${o.productName}). `;
+  const waText = `Hello ${o.name.split(" ")[0]}, this is ${site.name} about your order ${o.id} (${itemsSummary(o.items)}). `;
   const when = o.createdAt.toLocaleString("en-GB", {
     timeZone: "Africa/Accra",
     day: "numeric",
@@ -150,7 +151,7 @@ function OrderCard({ order: o }: { order: Order }) {
             <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-bold ${STATUS_STYLE[o.status]}`}>{STATUS_LABEL[o.status]}</span>
           </div>
           <p className="truncate text-sm text-ink">
-            {o.quantity} × {o.productName} · <span className="font-bold text-brand">{formatPrice(o.total)}</span>
+            {itemsSummary(o.items)} · <span className="font-bold text-brand">{formatPrice(o.total)}</span>
           </p>
           <p className="text-xs text-muted">
             {when} · {o.id}
@@ -158,6 +159,20 @@ function OrderCard({ order: o }: { order: Order }) {
         </div>
       </summary>
       <div className="space-y-3 border-t border-line p-3 text-sm">
+        <ul className="divide-y divide-line rounded-xl bg-cream px-3">
+          {o.items.map((i) => (
+            <li key={i.productId + i.name} className="flex justify-between gap-3 py-1.5">
+              <span>
+                {i.quantity} × {i.name}
+              </span>
+              <span className="shrink-0 font-semibold">{formatPrice(i.price * i.quantity)}</span>
+            </li>
+          ))}
+          <li className="flex justify-between gap-3 py-1.5 font-bold">
+            <span>Total</span>
+            <span className="text-brand">{formatPrice(o.total)}</span>
+          </li>
+        </ul>
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
           <dt className="text-muted">Phone</dt>
           <dd className="font-semibold">{o.phone}</dd>
@@ -268,7 +283,10 @@ function Shell({ children, right }: { children: React.ReactNode; right?: React.R
   return (
     <div className="mx-auto min-h-dvh max-w-md bg-cream">
       <header className="sticky top-0 z-10 flex items-center justify-between bg-brand px-4 py-3 text-white">
-        <p className="font-extrabold uppercase tracking-wide">{site.name} · Admin</p>
+        <div className="flex items-center gap-2">
+          <Image src="/logo.png" alt="" width={36} height={36} className="size-9 shrink-0" />
+          <p className="font-extrabold uppercase tracking-wide">{site.name} · Admin</p>
+        </div>
         {right}
       </header>
       <main className="space-y-4 p-4">{children}</main>
