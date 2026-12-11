@@ -1,20 +1,5 @@
 import "server-only";
-import { appendRows, sheetsConfigured } from "./sheets";
-
-export type Order = {
-  id: string;
-  createdAt: Date;
-  name: string;
-  phone: string;
-  location: string;
-  productName: string;
-  quantity: number;
-  unitPrice: number;
-  total: number;
-  notes: string;
-  utm: Record<string, string>;
-  landingPage: string;
-};
+import { dbConfigured, sql } from "./db";
 
 export const UTM_KEYS = [
   "utm_source",
@@ -25,31 +10,133 @@ export const UTM_KEYS = [
   "fbclid",
 ] as const;
 
-// "Orders" tab columns (header row is created by the setup instructions):
-// Date | Order ID | Name | Phone | Location | Product | Qty | Unit Price | Total |
-// Status | Notes | utm_source | utm_medium | utm_campaign | utm_content | utm_term | fbclid | Landing page
-export async function saveOrder(o: Order) {
-  const date = o.createdAt.toLocaleString("en-GB", { timeZone: "Africa/Accra" });
-  const row = [
-    date,
-    o.id,
-    o.name,
-    o.phone,
-    o.location,
-    o.productName,
-    o.quantity,
-    o.unitPrice,
-    o.total,
-    "New",
-    o.notes,
-    ...UTM_KEYS.map((k) => o.utm[k] ?? ""),
-    o.landingPage,
-  ];
-  if (!sheetsConfigured()) {
-    console.log("[orders] Google Sheets not configured; order:", row);
+export const ORDER_STATUSES = ["new", "called", "confirmed", "delivered", "cancelled"] as const;
+export type OrderStatus = (typeof ORDER_STATUSES)[number];
+
+export type NewOrder = {
+  id: string;
+  name: string;
+  phone: string;
+  location: string;
+  productId: string;
+  productName: string;
+  quantity: number;
+  unitPrice: number;
+  total: number;
+  notes: string;
+  utm: Record<string, string>;
+  landingPage: string;
+};
+
+export type Order = Omit<NewOrder, "utm"> & {
+  createdAt: Date;
+  status: OrderStatus;
+  adminNotes: string;
+  utm: Record<(typeof UTM_KEYS)[number], string>;
+};
+
+// Used when DATABASE_URL isn't set (local development without a database).
+// Kept on globalThis so route handlers and pages (separate bundles) share it.
+const g = globalThis as typeof globalThis & { __vsgDemoOrders?: Order[] };
+const demoOrders: Order[] = (g.__vsgDemoOrders ??= []);
+
+export async function saveOrder(o: NewOrder) {
+  const u = (k: (typeof UTM_KEYS)[number]) => o.utm[k] ?? "";
+  if (!dbConfigured()) {
+    demoOrders.unshift({
+      ...o,
+      createdAt: new Date(),
+      status: "new",
+      adminNotes: "",
+      utm: Object.fromEntries(UTM_KEYS.map((k) => [k, u(k)])) as Order["utm"],
+    });
+    console.log("[orders] DATABASE_URL not set; order kept in memory:", o.id);
     return;
   }
-  await appendRows("Orders!A:R", [row]);
+  await sql()`
+    INSERT INTO orders (id, name, phone, location, product_id, product_name, quantity,
+      unit_price, total, notes, utm_source, utm_medium, utm_campaign, utm_content,
+      utm_term, fbclid, landing_page)
+    VALUES (${o.id}, ${o.name}, ${o.phone}, ${o.location}, ${o.productId}, ${o.productName},
+      ${o.quantity}, ${o.unitPrice}, ${o.total}, ${o.notes}, ${u("utm_source")},
+      ${u("utm_medium")}, ${u("utm_campaign")}, ${u("utm_content")}, ${u("utm_term")},
+      ${u("fbclid")}, ${o.landingPage})`;
+}
+
+type Row = {
+  id: string;
+  created_at: Date | string;
+  name: string;
+  phone: string;
+  location: string;
+  product_id: string | null;
+  product_name: string;
+  quantity: number;
+  unit_price: string;
+  total: string;
+  status: OrderStatus;
+  notes: string;
+  admin_notes: string;
+  landing_page: string;
+} & Record<(typeof UTM_KEYS)[number], string>;
+
+const fromRow = (r: Row): Order => ({
+  id: r.id,
+  createdAt: new Date(r.created_at),
+  name: r.name,
+  phone: r.phone,
+  location: r.location,
+  productId: r.product_id ?? "",
+  productName: r.product_name,
+  quantity: r.quantity,
+  unitPrice: Number(r.unit_price),
+  total: Number(r.total),
+  status: r.status,
+  notes: r.notes,
+  adminNotes: r.admin_notes,
+  landingPage: r.landing_page,
+  utm: Object.fromEntries(UTM_KEYS.map((k) => [k, r[k]])) as Order["utm"],
+});
+
+/** Orders newest first, optionally filtered by status. */
+export async function listOrders(status?: OrderStatus, limit = 200): Promise<Order[]> {
+  if (!dbConfigured()) {
+    return demoOrders.filter((o) => !status || o.status === status).slice(0, limit);
+  }
+  const rows = status
+    ? await sql()`SELECT * FROM orders WHERE status = ${status} ORDER BY created_at DESC LIMIT ${limit}`
+    : await sql()`SELECT * FROM orders ORDER BY created_at DESC LIMIT ${limit}`;
+  return (rows as Row[]).map(fromRow);
+}
+
+export async function orderCounts(): Promise<Record<OrderStatus | "all", number>> {
+  const counts = Object.fromEntries([...ORDER_STATUSES, "all"].map((s) => [s, 0])) as Record<
+    OrderStatus | "all",
+    number
+  >;
+  if (!dbConfigured()) {
+    for (const o of demoOrders) counts[o.status]++;
+    counts.all = demoOrders.length;
+    return counts;
+  }
+  const rows = (await sql()`SELECT status, COUNT(*)::int AS n FROM orders GROUP BY status`) as {
+    status: OrderStatus;
+    n: number;
+  }[];
+  for (const r of rows) {
+    counts[r.status] = r.n;
+    counts.all += r.n;
+  }
+  return counts;
+}
+
+export async function updateOrder(id: string, status: OrderStatus, adminNotes: string) {
+  if (!dbConfigured()) {
+    const o = demoOrders.find((x) => x.id === id);
+    if (o) Object.assign(o, { status, adminNotes });
+    return;
+  }
+  await sql()`UPDATE orders SET status = ${status}, admin_notes = ${adminNotes} WHERE id = ${id}`;
 }
 
 /**

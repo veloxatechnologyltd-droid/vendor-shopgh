@@ -1,10 +1,5 @@
 import "server-only";
-import {
-  clearRange,
-  readRange,
-  sheetsConfigured,
-  writeRange,
-} from "./sheets";
+import { dbConfigured, sql } from "./db";
 
 export type Product = {
   id: string;
@@ -15,12 +10,27 @@ export type Product = {
   active: boolean;
 };
 
-// "Products" tab columns: id | name | description | price | image_url | active
-const TAB = "Products";
-const HEADER = ["id", "name", "description", "price", "image_url", "active"];
+type Row = {
+  id: string;
+  name: string;
+  description: string;
+  price: string;
+  image_url: string;
+  active: boolean;
+};
 
-// Used when Google Sheets isn't configured (local development).
-const demoStore: Product[] = [
+const fromRow = (r: Row): Product => ({
+  id: r.id,
+  name: r.name,
+  description: r.description,
+  price: Number(r.price),
+  imageUrl: r.image_url,
+  active: r.active,
+});
+
+// Used when DATABASE_URL isn't set (local development without a database).
+const g = globalThis as typeof globalThis & { __vsgDemoProducts?: Product[] };
+const demoStore: Product[] = (g.__vsgDemoProducts ??= [
   {
     id: "demo-1",
     name: "Adjustable Dumbbells",
@@ -37,46 +47,88 @@ const demoStore: Product[] = [
     imageUrl: "https://placehold.co/600x600/png?text=Soundbar",
     active: true,
   },
-];
-
-function fromRow(row: string[]): Product | null {
-  const [id, name, description = "", price, imageUrl = "", active = "TRUE"] =
-    row;
-  if (!id || !name) return null;
-  return {
-    id,
-    name,
-    description,
-    price: Number(String(price).replace(/[^\d.]/g, "")) || 0,
-    imageUrl,
-    active: !/^(false|no|0)$/i.test(active.trim()),
-  };
-}
-
-function toRow(p: Product) {
-  return [p.id, p.name, p.description, p.price, p.imageUrl, p.active ? "TRUE" : "FALSE"];
-}
+]);
 
 export async function getAllProducts(): Promise<Product[]> {
-  if (!sheetsConfigured()) return [...demoStore];
-  const rows = await readRange(`${TAB}!A2:F`);
-  return rows.map(fromRow).filter((p): p is Product => p !== null);
+  if (!dbConfigured()) return [...demoStore];
+  const rows = await sql()`
+    SELECT id, name, description, price, image_url, active
+    FROM products ORDER BY sort_order, created_at`;
+  return (rows as Row[]).map(fromRow);
 }
 
 export async function getActiveProducts() {
   return (await getAllProducts()).filter((p) => p.active);
 }
 
-export async function getProduct(id: string) {
-  return (await getAllProducts()).find((p) => p.id === id) ?? null;
+export async function getProduct(id: string): Promise<Product | null> {
+  if (!dbConfigured()) return demoStore.find((p) => p.id === id) ?? null;
+  const rows = await sql()`
+    SELECT id, name, description, price, image_url, active FROM products WHERE id = ${id}`;
+  return rows[0] ? fromRow(rows[0] as Row) : null;
 }
 
-/** Rewrites the whole Products tab. Fine for a small catalogue. */
-export async function saveAllProducts(products: Product[]) {
-  if (!sheetsConfigured()) {
-    demoStore.splice(0, demoStore.length, ...products);
+type ProductInput = Pick<Product, "name" | "description" | "price" | "imageUrl">;
+
+export async function createProduct(input: ProductInput) {
+  const id = `p-${Date.now().toString(36)}`;
+  if (!dbConfigured()) {
+    demoStore.push({ id, ...input, active: true });
     return;
   }
-  await clearRange(`${TAB}!A:F`);
-  await writeRange(`${TAB}!A1`, [HEADER, ...products.map(toRow)]);
+  await sql()`
+    INSERT INTO products (id, name, description, price, image_url, sort_order)
+    VALUES (${id}, ${input.name}, ${input.description}, ${input.price}, ${input.imageUrl},
+            (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM products))`;
+}
+
+/** Returns false if the product doesn't exist. */
+export async function updateProduct(id: string, input: ProductInput) {
+  if (!dbConfigured()) {
+    const p = demoStore.find((x) => x.id === id);
+    if (p) Object.assign(p, input);
+    return Boolean(p);
+  }
+  const rows = await sql()`
+    UPDATE products SET name = ${input.name}, description = ${input.description},
+      price = ${input.price}, image_url = ${input.imageUrl}
+    WHERE id = ${id} RETURNING id`;
+  return rows.length > 0;
+}
+
+export async function deleteProduct(id: string) {
+  if (!dbConfigured()) {
+    const i = demoStore.findIndex((p) => p.id === id);
+    if (i >= 0) demoStore.splice(i, 1);
+    return;
+  }
+  await sql()`DELETE FROM products WHERE id = ${id}`;
+}
+
+export async function toggleProduct(id: string) {
+  if (!dbConfigured()) {
+    const p = demoStore.find((x) => x.id === id);
+    if (p) p.active = !p.active;
+    return;
+  }
+  await sql()`UPDATE products SET active = NOT active WHERE id = ${id}`;
+}
+
+/** Swap a product with its neighbour in display order. */
+export async function moveProduct(id: string, dir: "up" | "down") {
+  const list = await getAllProducts();
+  const i = list.findIndex((p) => p.id === id);
+  const j = dir === "up" ? i - 1 : i + 1;
+  if (i < 0 || j < 0 || j >= list.length) return;
+  [list[i], list[j]] = [list[j], list[i]];
+  if (!dbConfigured()) {
+    demoStore.splice(0, demoStore.length, ...list);
+    return;
+  }
+  // Renumber everything so ordering stays consistent even if sort_order had gaps or ties.
+  const ids = list.map((p) => p.id);
+  await sql()`
+    UPDATE products p SET sort_order = o.ord
+    FROM unnest(${ids}::text[]) WITH ORDINALITY AS o(id, ord)
+    WHERE p.id = o.id`;
 }

@@ -67,10 +67,10 @@ export async function POST(req: Request) {
   try {
     await saveOrder({
       id: orderId,
-      createdAt: new Date(),
       name,
       phone,
       location,
+      productId: product.id,
       productName: product.name,
       quantity,
       unitPrice: product.price,

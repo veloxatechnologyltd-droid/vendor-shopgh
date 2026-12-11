@@ -3,7 +3,14 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { checkPassword, createSession, destroySession, isAdmin } from "@/lib/auth";
-import { getAllProducts, saveAllProducts, type Product } from "@/lib/products";
+import {
+  createProduct,
+  deleteProduct as removeProduct,
+  moveProduct as reorderProduct,
+  toggleProduct as flipProduct,
+  updateProduct,
+} from "@/lib/products";
+import { ORDER_STATUSES, updateOrder, type OrderStatus } from "@/lib/orders";
 
 export type ActionState = { error?: string; ok?: string } | undefined;
 
@@ -11,7 +18,7 @@ async function requireAdmin() {
   if (!(await isAdmin())) redirect("/admin");
 }
 
-function refresh() {
+function refreshProducts() {
   revalidatePath("/");
   revalidatePath("/admin");
 }
@@ -34,66 +41,60 @@ export async function logout() {
 export async function saveProduct(_: ActionState, formData: FormData): Promise<ActionState> {
   await requireAdmin();
   const id = String(formData.get("id") ?? "");
-  const name = String(formData.get("name") ?? "").trim();
-  const description = String(formData.get("description") ?? "").trim();
+  const name = String(formData.get("name") ?? "").trim().slice(0, 120);
+  const description = String(formData.get("description") ?? "").trim().slice(0, 300);
   const price = Number(String(formData.get("price") ?? "").replace(/[^\d.]/g, ""));
   const imageUrl = String(formData.get("imageUrl") ?? "").trim();
 
   if (!name) return { error: "Name is required." };
   if (!Number.isFinite(price) || price <= 0) return { error: "Enter a valid price." };
+  if (imageUrl && !/^https:\/\//.test(imageUrl)) return { error: "Image URL must start with https://" };
 
   try {
-    if (imageUrl && !/^https:\/\//.test(imageUrl)) return { error: "Image URL must start with https://" };
-
-    const products = await getAllProducts();
+    const input = { name, description, price, imageUrl };
     if (id) {
-      const idx = products.findIndex((p) => p.id === id);
-      if (idx === -1) return { error: "Product not found. Refresh and try again." };
-      products[idx] = { ...products[idx], name, description, price, imageUrl };
+      if (!(await updateProduct(id, input))) return { error: "Product not found. Refresh and try again." };
     } else {
-      products.push({
-        id: `p-${Date.now().toString(36)}`,
-        name,
-        description,
-        price,
-        imageUrl,
-        active: true,
-      });
+      await createProduct(input);
     }
-    await saveAllProducts(products);
   } catch (err) {
     console.error("[admin] saveProduct", err);
-    return { error: err instanceof Error ? err.message : "Could not save product." };
+    return { error: "Could not save product. Please try again." };
   }
-  refresh();
+  refreshProducts();
   return { ok: id ? "Saved." : "Product added." };
 }
 
-async function mutate(fn: (products: Product[]) => Product[]) {
-  await requireAdmin();
-  await saveAllProducts(fn(await getAllProducts()));
-  refresh();
-}
-
 export async function deleteProduct(formData: FormData) {
-  const id = String(formData.get("id"));
-  await mutate((ps) => ps.filter((p) => p.id !== id));
+  await requireAdmin();
+  await removeProduct(String(formData.get("id")));
+  refreshProducts();
 }
 
 export async function toggleProduct(formData: FormData) {
-  const id = String(formData.get("id"));
-  await mutate((ps) => ps.map((p) => (p.id === id ? { ...p, active: !p.active } : p)));
+  await requireAdmin();
+  await flipProduct(String(formData.get("id")));
+  refreshProducts();
 }
 
 export async function moveProduct(formData: FormData) {
-  const id = String(formData.get("id"));
-  const dir = formData.get("dir") === "up" ? -1 : 1;
-  await mutate((ps) => {
-    const i = ps.findIndex((p) => p.id === id);
-    const j = i + dir;
-    if (i < 0 || j < 0 || j >= ps.length) return ps;
-    const next = [...ps];
-    [next[i], next[j]] = [next[j], next[i]];
-    return next;
-  });
+  await requireAdmin();
+  await reorderProduct(String(formData.get("id")), formData.get("dir") === "up" ? "up" : "down");
+  refreshProducts();
+}
+
+export async function saveOrder(_: ActionState, formData: FormData): Promise<ActionState> {
+  await requireAdmin();
+  const id = String(formData.get("id") ?? "");
+  const status = String(formData.get("status") ?? "") as OrderStatus;
+  const adminNotes = String(formData.get("adminNotes") ?? "").trim().slice(0, 500);
+  if (!ORDER_STATUSES.includes(status)) return { error: "Invalid status." };
+  try {
+    await updateOrder(id, status, adminNotes);
+  } catch (err) {
+    console.error("[admin] saveOrder", err);
+    return { error: "Could not update order." };
+  }
+  revalidatePath("/admin");
+  return { ok: "Updated." };
 }

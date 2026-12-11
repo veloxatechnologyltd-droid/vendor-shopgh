@@ -1,15 +1,34 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { adminConfigured, isAdmin } from "@/lib/auth";
+import { dbConfigured } from "@/lib/db";
+import { ORDER_STATUSES, listOrders, orderCounts, type Order, type OrderStatus } from "@/lib/orders";
 import { getAllProducts } from "@/lib/products";
-import { sheetsConfigured } from "@/lib/sheets";
 import { formatPrice, site } from "@/lib/site";
-import { LoginForm, ProductForm } from "./AdminForms";
+import { LoginForm, OrderForm, ProductForm } from "./AdminForms";
 import { deleteProduct, logout, moveProduct, toggleProduct } from "./actions";
 
 export const metadata: Metadata = { title: `Admin | ${site.name}`, robots: { index: false } };
 export const dynamic = "force-dynamic";
 
-export default async function AdminPage() {
+const STATUS_LABEL: Record<OrderStatus, string> = {
+  new: "New",
+  called: "Called",
+  confirmed: "Confirmed",
+  delivered: "Delivered",
+  cancelled: "Cancelled",
+};
+const STATUS_STYLE: Record<OrderStatus, string> = {
+  new: "bg-brand text-white",
+  called: "bg-blue-100 text-blue-800",
+  confirmed: "bg-purple-100 text-purple-800",
+  delivered: "bg-green-100 text-green-800",
+  cancelled: "bg-gray-200 text-gray-600",
+};
+
+type SearchParams = Promise<{ tab?: string; status?: string }>;
+
+export default async function AdminPage({ searchParams }: { searchParams: SearchParams }) {
   if (!adminConfigured()) {
     return (
       <Shell>
@@ -30,10 +49,8 @@ export default async function AdminPage() {
     );
   }
 
-  const products = await getAllProducts();
-  const sheetUrl = process.env.GOOGLE_SHEET_ID
-    ? `https://docs.google.com/spreadsheets/d/${process.env.GOOGLE_SHEET_ID}`
-    : null;
+  const { tab, status } = await searchParams;
+  const activeTab = tab === "products" ? "products" : "orders";
 
   return (
     <Shell
@@ -43,18 +60,145 @@ export default async function AdminPage() {
         </form>
       }
     >
-      {!sheetsConfigured() && (
+      {!dbConfigured() && (
         <p className="rounded-xl bg-yellow-50 p-3 text-sm text-yellow-800 ring-1 ring-yellow-200">
-          Demo mode: Google Sheets isn&apos;t configured, so changes are kept in memory only.
+          Demo mode: the database isn&apos;t connected (DATABASE_URL missing), so orders and products are kept in memory only.
         </p>
       )}
 
-      {sheetUrl && (
-        <a href={sheetUrl} target="_blank" rel="noopener" className="flex items-center justify-between rounded-2xl bg-brand p-4 font-bold text-white shadow-md">
-          View orders in Google Sheets <span aria-hidden>→</span>
+      <nav className="grid grid-cols-2 gap-1 rounded-2xl bg-white p-1 ring-1 ring-line">
+        {(["orders", "products"] as const).map((t) => (
+          <Link
+            key={t}
+            href={t === "orders" ? "/admin" : "/admin?tab=products"}
+            className={`rounded-xl py-2.5 text-center font-bold capitalize ${activeTab === t ? "bg-brand text-white" : "text-muted"}`}
+          >
+            {t}
+          </Link>
+        ))}
+      </nav>
+
+      {activeTab === "orders" ? (
+        <OrdersTab status={ORDER_STATUSES.includes(status as OrderStatus) ? (status as OrderStatus) : undefined} />
+      ) : (
+        <ProductsTab />
+      )}
+    </Shell>
+  );
+}
+
+async function OrdersTab({ status }: { status?: OrderStatus }) {
+  const [orders, counts] = await Promise.all([listOrders(status), orderCounts()]);
+  const filters: (OrderStatus | undefined)[] = [undefined, ...ORDER_STATUSES];
+
+  return (
+    <section className="space-y-3">
+      <div className="flex items-center justify-between">
+        <h2 className="text-lg font-extrabold">Orders</h2>
+        <a href="/admin/orders.csv" className="text-sm font-semibold text-brand underline">
+          Download CSV
         </a>
+      </div>
+
+      <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
+        {filters.map((s) => {
+          const active = s === status;
+          return (
+            <Link
+              key={s ?? "all"}
+              href={s ? `/admin?status=${s}` : "/admin"}
+              className={`shrink-0 rounded-full px-3 py-1.5 text-sm font-semibold ring-1 ${active ? "bg-ink text-white ring-ink" : "bg-white text-ink ring-line"}`}
+            >
+              {s ? STATUS_LABEL[s] : "All"} <span className="opacity-70">{counts[s ?? "all"]}</span>
+            </Link>
+          );
+        })}
+      </div>
+
+      {orders.length === 0 && (
+        <p className="rounded-2xl bg-white p-6 text-center text-muted ring-1 ring-line">
+          {status ? `No ${STATUS_LABEL[status].toLowerCase()} orders.` : "No orders yet. They'll appear here as customers order."}
+        </p>
       )}
 
+      {orders.map((o) => (
+        <OrderCard key={o.id} order={o} />
+      ))}
+      {orders.length === 200 && <p className="text-center text-sm text-muted">Showing the latest 200. Download the CSV for all orders.</p>}
+    </section>
+  );
+}
+
+function OrderCard({ order: o }: { order: Order }) {
+  const waDigits = o.phone.replace(/\D/g, "");
+  const waText = `Hello ${o.name.split(" ")[0]}, this is ${site.name} about your order ${o.id} (${o.quantity} × ${o.productName}). `;
+  const when = o.createdAt.toLocaleString("en-GB", {
+    timeZone: "Africa/Accra",
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  const source = [o.utm.utm_source, o.utm.utm_campaign, o.utm.utm_content].filter(Boolean).join(" · ");
+
+  return (
+    <details className="rounded-2xl bg-white shadow-sm ring-1 ring-line" open={o.status === "new"}>
+      <summary className="flex cursor-pointer list-none items-start gap-3 p-3">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <p className="truncate font-bold">{o.name}</p>
+            <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-bold ${STATUS_STYLE[o.status]}`}>{STATUS_LABEL[o.status]}</span>
+          </div>
+          <p className="truncate text-sm text-ink">
+            {o.quantity} × {o.productName} · <span className="font-bold text-brand">{formatPrice(o.total)}</span>
+          </p>
+          <p className="text-xs text-muted">
+            {when} · {o.id}
+          </p>
+        </div>
+      </summary>
+      <div className="space-y-3 border-t border-line p-3 text-sm">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+          <dt className="text-muted">Phone</dt>
+          <dd className="font-semibold">{o.phone}</dd>
+          <dt className="text-muted">Location</dt>
+          <dd>{o.location}</dd>
+          {o.notes && (
+            <>
+              <dt className="text-muted">Note</dt>
+              <dd>{o.notes}</dd>
+            </>
+          )}
+          {source && (
+            <>
+              <dt className="text-muted">From ad</dt>
+              <dd className="break-words">{source}</dd>
+            </>
+          )}
+        </dl>
+        <div className="grid grid-cols-2 gap-2">
+          <a href={`tel:${o.phone}`} className="rounded-xl bg-ink py-2.5 text-center font-bold text-white">
+            Call
+          </a>
+          <a
+            href={`https://wa.me/${waDigits}?text=${encodeURIComponent(waText)}`}
+            target="_blank"
+            rel="noopener"
+            className="rounded-xl bg-[#25D366] py-2.5 text-center font-bold text-white"
+          >
+            WhatsApp
+          </a>
+        </div>
+        <OrderForm id={o.id} status={o.status} adminNotes={o.adminNotes} statuses={ORDER_STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[s] }))} />
+      </div>
+    </details>
+  );
+}
+
+async function ProductsTab() {
+  const products = await getAllProducts();
+  return (
+    <>
       <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-line">
         <h2 className="mb-3 text-lg font-extrabold">Add a product</h2>
         <ProductForm />
@@ -87,7 +231,7 @@ export default async function AdminPage() {
           </details>
         ))}
       </section>
-    </Shell>
+    </>
   );
 }
 
@@ -127,7 +271,7 @@ function Shell({ children, right }: { children: React.ReactNode; right?: React.R
         <p className="font-extrabold uppercase tracking-wide">{site.name} · Admin</p>
         {right}
       </header>
-      <main className="space-y-5 p-4">{children}</main>
+      <main className="space-y-4 p-4">{children}</main>
     </div>
   );
 }

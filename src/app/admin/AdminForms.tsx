@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useRef, useState } from "react";
-import { login, saveProduct, type ActionState } from "./actions";
+import { login, saveOrder, saveProduct, type ActionState } from "./actions";
 
 const input =
   "w-full rounded-xl border-2 border-line bg-white px-3 py-2.5 text-base outline-none focus:border-brand focus:ring-4 focus:ring-brand/15";
@@ -146,6 +146,40 @@ export function ProductForm({ product }: ProductFormProps) {
       <button className={`${btn} w-full`} disabled={pending || uploading}>
         {uploading ? "Uploading photo…" : pending ? "Saving…" : product ? "Save changes" : "Add product"}
       </button>
+    </form>
+  );
+}
+
+export function OrderForm({
+  id,
+  status,
+  adminNotes,
+  statuses,
+}: {
+  id: string;
+  status: string;
+  adminNotes: string;
+  statuses: { value: string; label: string }[];
+}) {
+  const [state, action, pending] = useActionState<ActionState, FormData>(saveOrder, undefined);
+  return (
+    <form action={action} className="space-y-2">
+      <input type="hidden" name="id" value={id} />
+      <select name="status" defaultValue={status} className={input}>
+        {statuses.map((s) => (
+          <option key={s.value} value={s.value}>
+            {s.label}
+          </option>
+        ))}
+      </select>
+      <textarea name="adminNotes" defaultValue={adminNotes} rows={2} placeholder="Your notes (e.g. delivering Friday, paid MoMo)" className={`${input} resize-none text-sm`} />
+      <div className="flex items-center gap-3">
+        <button className={`${btn} flex-1`} disabled={pending}>
+          {pending ? "Saving…" : "Update order"}
+        </button>
+        {state?.ok && <span className="text-sm text-green-700">{state.ok}</span>}
+        {state?.error && <span className="text-sm text-red-600">{state.error}</span>}
+      </div>
     </form>
   );
 }
